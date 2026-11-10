@@ -1,0 +1,17 @@
+type: ktest.entsog.components.snapshot_component.EntsogSnapshotComponent
+
+attributes:
+  endpoint: operatorpointdirections
+  fetch_hour: 7
+  spec:
+    key: entsog/operator_point_directions
+    description: >
+      ENTSOG operator point directions, daily snapshots of the master data
+      (one dynamic partition per snapshot date actually fetched): per
+      operator, point, direction and adjacent operator the properties of
+      the point direction, among them is_double_reporting and
+      is_pipe_in_pipe, which mark flows counted twice when summed. Natural
+      key: (snapshot_date, record_id); a flow (operator_key, point_key,
+      direction_key) can match several records, one per adjacent operator.
+    group_name: entsog
+    kinds: ["iceberg"]

@@ -1,0 +1,14 @@
+type: ktest.entsog.components.snapshot_component.EntsogSnapshotComponent
+
+attributes:
+  endpoint: connectionpoints
+  fetch_hour: 7
+  spec:
+    key: entsog/connection_points
+    description: >
+      ENTSOG connection points, daily snapshots of the master data (one
+      dynamic partition per snapshot date actually fetched): per point its
+      type, infrastructure, EIC code and whether it is a cross-border or
+      import point. Natural key: (snapshot_date, point_key).
+    group_name: entsog
+    kinds: ["iceberg"]

@@ -24,6 +24,7 @@ def _fetch_day(
     context: dg.AssetExecutionContext,
     client: EntsogClient,
     indicator: str,
+    validity_periods: bool,
     gas_day: date,
 ) -> list[dict]:
     """The records of a gas day as rows."""
@@ -37,7 +38,7 @@ def _fetch_day(
                 "periodType": "day",
             },
         )
-        rows = parse_operational_day(records, gas_day)
+        rows = parse_operational_day(records, gas_day, validity_periods)
         if any(row["value"] is not None for row in rows):
             return rows
         context.log.warning(
@@ -64,6 +65,9 @@ class EntsogOperationalDataComponent(dg.Component, dg.Model, dg.Resolvable):
 
     # as named by the API, e.g. "Physical Flow"
     indicator: str
+    # capacities come as validity periods spanning days to years, not as
+    # one record per gas day (see parse_operational_day)
+    validity_periods: bool
     # the API only has the last five years
     start_date: str
     refresh_cron: str
@@ -72,6 +76,7 @@ class EntsogOperationalDataComponent(dg.Component, dg.Model, dg.Resolvable):
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
         indicator = self.indicator
+        validity_periods = self.validity_periods
         table_name = self.spec.key.path[-1]
         name = "_".join(self.spec.key.path)
 
@@ -108,7 +113,9 @@ class EntsogOperationalDataComponent(dg.Component, dg.Model, dg.Resolvable):
             with context.resources.entsog_api.client() as client:
                 gas_day = first_day
                 while gas_day <= last_day:
-                    rows = _fetch_day(context, client, indicator, gas_day)
+                    rows = _fetch_day(
+                        context, client, indicator, validity_periods, gas_day
+                    )
                     for row in rows:
                         row["fetched_at"] = fetched_at
                     tables.append(

@@ -29,7 +29,9 @@ class EntsogSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
     removes the partition again, and the next evaluation retries.
     """
 
-    endpoint: Literal["interconnections"]
+    endpoint: Literal[
+        "interconnections", "operatorpointdirections", "connectionpoints"
+    ]
     # local hour (Europe/Brussels) from which today's snapshot is fetched
     fetch_hour: int
     spec: dg.ResolvedAssetSpec
