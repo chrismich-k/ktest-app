@@ -418,9 +418,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
             else:
                 # no date_param_mode set / unused case
                 start = end = None
-                params = build_params(
-                    self, "", ""
-                )
+                params = build_params(self, "", "")
                 # unpartitioned; no partition to fall back to
                 fallback_gas_day = None
 

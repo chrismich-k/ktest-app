@@ -1,0 +1,79 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "a60f71d7328d71aeb13003b3184b77f7ab5c598d",
+  "separate-pull-requests": false,
+  "group-pull-request-title-pattern": "chore: release ${branch}",
+  "include-component-in-tag": true,
+  "bump-minor-pre-major": true,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance Improvements" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "refactor", "section": "Code Refactoring" },
+    { "type": "build", "section": "Build System" },
+    { "type": "deps", "section": "Dependencies" },
+    { "type": "docs", "section": "Documentation", "hidden": true },
+    { "type": "ci", "section": "Continuous Integration", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "style", "section": "Styles", "hidden": true },
+    { "type": "chore", "section": "Miscellaneous Chores", "hidden": true }
+  ],
+  "packages": {
+    "frontend": {
+      "release-type": "node",
+      "component": "frontend",
+      "package-name": "ktest-app"
+    },
+    "api": {
+      "release-type": "python",
+      "component": "api",
+      "package-name": "ktest-api"
+    },
+    "dagster/bkg": {
+      "release-type": "python",
+      "component": "dagster-bkg",
+      "package-name": "ktest-bkg"
+    },
+    "dagster/dataware": {
+      "release-type": "python",
+      "component": "dagster-dataware",
+      "package-name": "dataware"
+    },
+    "dagster/entsoe": {
+      "release-type": "python",
+      "component": "dagster-entsoe",
+      "package-name": "ktest-entsoe"
+    },
+    "dagster/entsog": {
+      "release-type": "python",
+      "component": "dagster-entsog",
+      "package-name": "ktest-entsog"
+    },
+    "dagster/gie": {
+      "release-type": "python",
+      "component": "dagster-gie",
+      "package-name": "ktest-gie"
+    },
+    "dagster/mastr": {
+      "release-type": "python",
+      "component": "dagster-mastr",
+      "package-name": "ktest-mastr"
+    },
+    "dagster/osm": {
+      "release-type": "python",
+      "component": "dagster-osm",
+      "package-name": "ktest-osm"
+    },
+    "dagster/smard": {
+      "release-type": "python",
+      "component": "dagster-smard",
+      "package-name": "ktest-smard"
+    },
+    "dagster/tradinghub_eu": {
+      "release-type": "python",
+      "component": "dagster-tradinghub-eu",
+      "package-name": "ktest-tradinghub-eu"
+    }
+  }
+}

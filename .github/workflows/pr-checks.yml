@@ -1,0 +1,172 @@
+name: PR checks
+
+# Checks only the components a PR changes (all of them when this workflow
+# changes). Require only the final "PR checks passed" job in the ruleset:
+# the other jobs are skipped when their component is unchanged.
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.detect.outputs.python }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      images: ${{ steps.detect.outputs.images }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect changed components
+        id: detect
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE_SHA"...HEAD)
+          all=false
+          if grep -qx '.github/workflows/pr-checks.yml' <<< "$changed"; then
+            all=true
+          fi
+
+          python='[]'
+          for dir in api dagster/*/; do
+            dir="${dir%/}"
+            if [ "$all" = true ] || grep -q "^$dir/" <<< "$changed"; then
+              python=$(jq -c --arg d "$dir" '. + [$d]' <<< "$python")
+            fi
+          done
+
+          frontend=false
+          images="$python"
+          if [ "$all" = true ] || grep -q '^frontend/' <<< "$changed"; then
+            frontend=true
+            images=$(jq -c '. + ["frontend"]' <<< "$images")
+          fi
+
+          {
+            echo "python=$python"
+            echo "frontend=$frontend"
+            echo "images=$images"
+          } >> "$GITHUB_OUTPUT"
+          echo "python: $python, frontend: $frontend"
+
+  python:
+    needs: changes
+    if: needs.changes.outputs.python != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.changes.outputs.python) }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      # same Python as the image
+      - name: Python version from the Dockerfile
+        run: echo "UV_PYTHON=$(grep -m1 -oP '^FROM python:\K[0-9.]+' Dockerfile)" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: ruff format
+        run: uv run --no-sync ruff format --check .
+
+      - name: ruff check
+        run: uv run --no-sync ruff check .
+
+      - name: ty check
+        if: matrix.dir == 'api'
+        run: uv run --no-sync ty check
+
+      # the dbt manifest of dataware is prepared as in its Dockerfile
+      - name: dg check defs
+        if: startsWith(matrix.dir, 'dagster/')
+        run: |
+          if [ -d dbt ]; then
+            uv run --no-sync --env-file .env.example dg utils refresh-defs-state
+          fi
+          uv run --no-sync --env-file .env.example dg check defs
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  docker:
+    needs: changes
+    if: needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.changes.outputs.images) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # build only: no registry login, no push, read-only cache
+      - name: Build image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./${{ matrix.dir }}
+          push: false
+          cache-from: type=gha
+
+  passed:
+    name: PR checks passed
+    if: always()
+    needs: [changes, python, frontend, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if a check failed or was cancelled
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          if echo "$RESULTS" | jq -e 'any(.[]; .result == "failure" or .result == "cancelled")' >/dev/null; then
+            exit 1
+          fi

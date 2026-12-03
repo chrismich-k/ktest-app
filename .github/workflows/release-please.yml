@@ -1,0 +1,135 @@
+name: Release Please
+
+# Release flow (one version per component, see release-please-config.json):
+# - every push to main updates the combined release PR "chore: release main"
+#   (version bumps + CHANGELOG.md per changed component)
+# - merging that PR tags each released component (e.g. dagster-entsog-v0.2.0)
+#   and adds the version as a tag to the image the build-*-image.yml workflows
+#   build for the release commit - the release image is the very image that
+#   ran on staging, not a rebuild
+# Staging keeps deploying every main commit (sha-<short>) via
+# build-*-image.yml; a later prod overlay in ktest-argocd would pin these
+# version tags.
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      releases_created: ${{ steps.release.outputs.releases_created }}
+      paths_released: ${{ steps.release.outputs.paths_released }}
+      prs_created: ${{ steps.release.outputs.prs_created }}
+      pr: ${{ steps.release.outputs.pr }}
+    steps:
+      # RELEASE_PLEASE_TOKEN (fine-grained PAT or GitHub App token with
+      # contents + pull requests write): with the default GITHUB_TOKEN the
+      # release PR would not trigger the PR checks, which the ruleset requires
+      - id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # release-please bumps the version in pyproject.toml but cannot update the
+  # project's own entry in uv.lock, which `uv sync --locked` then rejects
+  sync-uv-lock:
+    needs: release-please
+    if: needs.release-please.outputs.prs_created == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout release PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Update uv.lock of the bumped Python packages
+        run: |
+          for dir in $(jq -r 'keys[]' .release-please-manifest.json); do
+            [ -f "$dir/uv.lock" ] || continue
+            (cd "$dir" && { uv lock --check --quiet 2>/dev/null || uv lock --quiet; })
+          done
+
+          if git diff --quiet; then
+            echo "uv.lock files are up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "chore: update uv.lock to the release versions"
+          git push
+
+  promote-images:
+    needs: release-please
+    if: needs.release-please.outputs.releases_created == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        path: ${{ fromJSON(needs.release-please.outputs.paths_released) }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tag the release commit's image with its version
+        env:
+          COMPONENT_PATH: ${{ matrix.path }}
+        run: |
+          version=$(jq -r --arg p "$COMPONENT_PATH" '.[$p]' .release-please-manifest.json)
+          repo="${REGISTRY}/${GITHUB_REPOSITORY,,}"
+          # image names as in the build-*-image.yml workflows
+          case "$COMPONENT_PATH" in
+            frontend) image="$repo" ;;
+            api) image="$repo/api" ;;
+            dagster/*)
+              name="${COMPONENT_PATH#dagster/}"
+              image="$repo/dagster-${name//_/-}"
+              ;;
+            *) echo "unknown component path: $COMPONENT_PATH"; exit 1 ;;
+          esac
+          source="$image:sha-${GITHUB_SHA::7}"
+
+          # the release commit touches the component's directory, so its
+          # build-*-image.yml workflow builds this image right now: wait for it
+          for attempt in $(seq 60); do
+            docker buildx imagetools inspect "$source" >/dev/null 2>&1 && break
+            if [ "$attempt" -eq 60 ]; then
+              echo "image $source not found after 30 minutes"
+              exit 1
+            fi
+            sleep 30
+          done
+
+          docker buildx imagetools create --tag "$image:$version" "$source"
+          echo "tagged $source as $image:$version" >> "$GITHUB_STEP_SUMMARY"
