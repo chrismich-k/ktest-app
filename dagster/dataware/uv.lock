@@ -721,6 +721,7 @@ dependencies = [
     { name = "dbt-trino" },
     { name = "httpx" },
     { name = "pyiceberg", extra = ["hive"] },
+    { name = "trino" },
 ]
 
 [package.dev-dependencies]
@@ -742,6 +743,7 @@ requires-dist = [
     { name = "dbt-trino", specifier = ">=1.10.6" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "pyiceberg", extras = ["hive"], specifier = ">=0.11.1" },
+    { name = "trino", specifier = ">=0.340.0" },
 ]
 
 [package.metadata.requires-dev]

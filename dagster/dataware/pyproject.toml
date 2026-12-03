@@ -12,6 +12,7 @@ dependencies = [
     "pyiceberg[hive]>=0.11.1",
     "dbt-core>=1.10,<2",
     "dbt-trino>=1.10.6",
+    "trino>=0.340.0",
 ]
 
 [dependency-groups]
