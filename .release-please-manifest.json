@@ -2,12 +2,12 @@
   "frontend": "0.0.0",
   "api": "0.1.0",
   "dagster/bkg": "0.1.0",
-  "dagster/dataware": "0.1.0",
-  "dagster/entsoe": "0.1.0",
-  "dagster/entsog": "0.1.0",
-  "dagster/gie": "0.1.0",
+  "dagster/dataware": "0.2.0",
+  "dagster/entsoe": "0.1.1",
+  "dagster/entsog": "0.1.1",
+  "dagster/gie": "0.1.1",
   "dagster/mastr": "0.1.0",
   "dagster/osm": "0.1.0",
   "dagster/smard": "0.1.0",
-  "dagster/tradinghub_eu": "0.1.0"
+  "dagster/tradinghub_eu": "0.2.0"
 }
