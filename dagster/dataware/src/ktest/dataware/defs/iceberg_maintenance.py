@@ -49,7 +49,9 @@ def maintain_iceberg_tables(
         cursor.execute(
             "SELECT table_schema, table_name FROM information_schema.tables"
             " WHERE table_type = 'BASE TABLE'"
-            " AND table_schema <> 'information_schema'"
+            # the connector's own metadata schemas hold no Iceberg tables
+            # (system.iceberg_tables lists them)
+            " AND table_schema NOT IN ('information_schema', 'system')"
             " ORDER BY table_schema, table_name"
         )
         tables = [
