@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Any, Literal
@@ -6,6 +7,7 @@ import dagster as dg
 import httpx
 import pyarrow as pa
 import pyarrow.compute as pc
+from pyiceberg.expressions import And, GreaterThanOrEqual, LessThan
 
 from ktest.tradinghub_eu.http import TheApiError
 from ktest.tradinghub_eu.http import get as http_get
@@ -55,6 +57,29 @@ def _seconds_to_cron(seconds: int) -> str:
         f"refresh_seconds={seconds} must be a whole number of minutes, hours,"
         "or exactly one day"
     )
+
+
+def _same_rows(current: pa.Table, fetched: pa.Table) -> bool:
+    """Whether both tables hold the same columns and the same rows, in any
+    order. Compared as Python values, so Arrow type details that differ
+    between a fresh response and an Iceberg read (string vs. large_string)
+    don't count; a new column in THE's XSD does."""
+    if (
+        set(current.column_names) != set(fetched.column_names)
+        or current.num_rows != fetched.num_rows
+    ):
+        return False
+    names = sorted(fetched.column_names)
+
+    def rows(table: pa.Table) -> Counter:
+        return Counter(
+            zip(
+                *(table.column(name).to_pylist() for name in names),
+                strict=True,
+            )
+        )
+
+    return rows(current) == rows(fetched)
 
 
 def build_params(
@@ -344,8 +369,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                 max_partitions_per_run=self.backfill_max_partitions_per_run
             )
 
-        @dg.asset(**asset_kwargs)
-        def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
+        def _fetch(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             if self.partitioned:
                 key_range = context.partition_key_range
                 start = date.fromisoformat(key_range.start)
@@ -583,6 +607,66 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
             ):
                 metadata["fetched_range"] = f"{start}..{request_end}"
             return dg.MaterializeResult(value=table, metadata=metadata)
+
+        table_name = self.spec.key.path[-1]
+        # Only a single-partition "overwrite" run replaces a known set of
+        # rows that can be compared up front: "upsert" already skips
+        # unchanged rows itself, "append" adds rows by design.
+        compare_before_write = (
+            self.partitioned and self.iceberg_write_mode == "overwrite"
+        )
+
+        # output_required=False: when THE returned exactly the rows the
+        # partition already holds (most of the refreshes of the current
+        # month), no output means the IOManager writes nothing - no new
+        # snapshot, no new files - and downstream assets see no update
+        @dg.asset(
+            **asset_kwargs,
+            output_required=False,
+            required_resource_keys={"iceberg_maintenance"},
+        )
+        def _asset(context: dg.AssetExecutionContext):
+            result = _fetch(context)
+            if (
+                compare_before_write
+                and context.partition_key_range.start
+                == context.partition_key_range.end
+            ):
+                window = partitions_def.time_window_for_partition_key(
+                    context.partition_key_range.start
+                )
+                current = context.resources.iceberg_maintenance.read_rows(
+                    table_name,
+                    And(
+                        GreaterThanOrEqual(
+                            partition_column, window.start.date().isoformat()
+                        ),
+                        LessThan(
+                            partition_column, window.end.date().isoformat()
+                        ),
+                    ),
+                )
+                if (
+                    current is not None
+                    and current.num_rows > 0
+                    and _same_rows(current, result.value)
+                ):
+                    context.log.info(
+                        f"{self.endpoint}: partition unchanged"
+                        f" ({current.num_rows} rows), nothing written"
+                    )
+                    context.log_event(
+                        dg.AssetObservation(
+                            asset_key=self.spec.key,
+                            partition=context.partition_key_range.start,
+                            metadata={
+                                "unchanged": True,
+                                "row_count": current.num_rows,
+                            },
+                        )
+                    )
+                    return
+            yield dg.Output(result.value, metadata=result.metadata or {})
 
         refresh_job = dg.define_asset_job(
             name=f"tradinghub_eu_{self.endpoint.lower()}_refresh_job",

@@ -2,9 +2,11 @@ import os
 from datetime import UTC, datetime, timedelta
 
 import dagster as dg
+import pyarrow as pa
 from dagster_iceberg.config import IcebergCatalogConfig
 from dagster_iceberg.io_manager.arrow import PyArrowIcebergIOManager
 from pyiceberg.catalog import Catalog, load_catalog
+from pyiceberg.expressions import BooleanExpression
 
 # Must be imported (and thus applied) before any Iceberg write happens -
 # see the module docstring in iceberg_io_manager.py for why.
@@ -29,8 +31,9 @@ def _catalog_properties() -> dict[str, str]:
 
 
 class IcebergMaintenanceResource(dg.ConfigurableResource):
-    """Snapshot-retention housekeeping for tradinghub_eu's Iceberg tables,
-    used by each endpoint component's maintenance job (see
+    """Direct catalog access for tradinghub_eu's Iceberg tables next to the
+    IOManager: snapshot-retention housekeeping for each endpoint component's
+    maintenance job, and reading a partition's current rows (see
     ``components/tradinghub_eu_market_data_component.py``). Reuses the same
     REST catalog the IOManager writes through.
     """
@@ -40,6 +43,21 @@ class IcebergMaintenanceResource(dg.ConfigurableResource):
 
     def _catalog(self) -> Catalog:
         return load_catalog("rest_catalog", **self.catalog_properties)
+
+    def read_rows(
+        self, table_name: str, row_filter: BooleanExpression
+    ) -> pa.Table | None:
+        """The table's rows matching the filter, None if the table does not
+        exist yet. Used to skip writes that would not change anything."""
+        identifier = f"{self.namespace}.{table_name}"
+        catalog = self._catalog()
+        if not catalog.table_exists(identifier):
+            return None
+        return (
+            catalog.load_table(identifier)
+            .scan(row_filter=row_filter)
+            .to_arrow()
+        )
 
     def expire_snapshots(
         self,
