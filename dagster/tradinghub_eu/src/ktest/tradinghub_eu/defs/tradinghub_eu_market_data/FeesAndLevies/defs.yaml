@@ -5,6 +5,11 @@ attributes:
   start_date: "2023-01-01" # unused (partitioned: false), kept since the field is required
   date_param_mode: "none"
   partitioned: false
+  # THE returns a rolling window of about three years, not the full
+  # history: with "overwrite", values falling out of it would only survive
+  # in old snapshots. One row per fee type and validity start.
+  iceberg_write_mode: "upsert"
+  iceberg_upsert_join_columns: ["Typ", "ValidFrom"]
   user_agent_string: "{{ env.THE_USER_AGENT }}"
   sort_columns: ["dg_daily_partition"]
   spec:
