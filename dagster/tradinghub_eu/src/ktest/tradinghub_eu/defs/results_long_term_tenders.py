@@ -240,43 +240,10 @@ def results_long_term_tenders_refresh_schedule(
     )
 
 
-@dg.op(
-    name="tradinghub_eu_results_long_term_tenders_expire_snapshots_op",
-    required_resource_keys={"iceberg_maintenance"},
-)
-def _expire_snapshots_op(context: dg.OpExecutionContext) -> None:
-    context.resources.iceberg_maintenance.expire_snapshots(
-        table_name="ResultsLongTermTenders",
-        max_snapshot_age_weeks=12,
-        min_snapshots_to_keep=5,
-        context=context,
-    )
-
-
-@dg.job(name="tradinghub_eu_results_long_term_tenders_maintenance_job")
-def results_long_term_tenders_maintenance_job():
-    _expire_snapshots_op()
-
-
-results_long_term_tenders_maintenance_schedule = dg.ScheduleDefinition(
-    name="tradinghub_eu_results_long_term_tenders_maintenance_schedule",
-    job=results_long_term_tenders_maintenance_job,
-    cron_schedule="0 3 * * 0",
-    execution_timezone="Europe/Berlin",
-    default_status=dg.DefaultScheduleStatus.RUNNING,
-)
-
-
 @dg.definitions
 def defs() -> dg.Definitions:
     return dg.Definitions(
         assets=[results_long_term_tenders],
-        jobs=[
-            results_long_term_tenders_refresh_job,
-            results_long_term_tenders_maintenance_job,
-        ],
-        schedules=[
-            results_long_term_tenders_refresh_schedule,
-            results_long_term_tenders_maintenance_schedule,
-        ],
+        jobs=[results_long_term_tenders_refresh_job],
+        schedules=[results_long_term_tenders_refresh_schedule],
     )

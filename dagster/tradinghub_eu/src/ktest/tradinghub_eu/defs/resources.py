@@ -1,5 +1,4 @@
 import os
-from datetime import UTC, datetime, timedelta
 
 import dagster as dg
 import pyarrow as pa
@@ -30,12 +29,13 @@ def _catalog_properties() -> dict[str, str]:
     }
 
 
-class IcebergMaintenanceResource(dg.ConfigurableResource):
+class IcebergCatalogResource(dg.ConfigurableResource):
     """Direct catalog access for tradinghub_eu's Iceberg tables next to the
-    IOManager: snapshot-retention housekeeping for each endpoint component's
-    maintenance job, and reading a partition's current rows (see
+    IOManager: reading a partition's current rows (see
     ``components/tradinghub_eu_market_data_component.py``). Reuses the same
-    REST catalog the IOManager writes through.
+    REST catalog the IOManager writes through. Snapshot expiry and file
+    cleanup are done by the weekly Trino maintenance in code location
+    ``dataware``.
     """
 
     catalog_properties: dict[str, str]
@@ -59,49 +59,6 @@ class IcebergMaintenanceResource(dg.ConfigurableResource):
             .to_arrow()
         )
 
-    def expire_snapshots(
-        self,
-        table_name: str,
-        max_snapshot_age_weeks: int,
-        min_snapshots_to_keep: int,
-        context: dg.OpExecutionContext,
-    ) -> None:
-        table = self._catalog().load_table(f"{self.namespace}.{table_name}")
-        snapshots = sorted(
-            table.metadata.snapshots,
-            key=lambda s: s.timestamp_ms,
-            reverse=True,
-        )
-
-        keep_ids = {s.snapshot_id for s in snapshots[:min_snapshots_to_keep]}
-        cutoff_ms = (
-            datetime.now(UTC) - timedelta(weeks=max_snapshot_age_weeks)
-        ).timestamp() * 1000
-
-        # pyiceberg's expire_snapshots().older_than() has no "keep at least N"
-        # concept on its own - it would happily expire every snapshot on a
-        # table that hasn't been touched in a while. Compute the exact set to
-        # expire ourselves: beyond the min_snapshots_to_keep floor, AND older
-        # than the age cutoff.
-        to_expire = [
-            s.snapshot_id
-            for s in snapshots[min_snapshots_to_keep:]
-            if s.snapshot_id not in keep_ids and s.timestamp_ms < cutoff_ms
-        ]
-
-        if not to_expire:
-            context.log.info(
-                f"{table_name}: nothing to expire ({len(snapshots)}"
-                "snapshot(s) total)"
-            )
-            return
-
-        table.maintenance.expire_snapshots().by_ids(to_expire).commit()
-        context.log.info(
-            f"{table_name}: expired {len(to_expire)} snapshot(s), kept"
-            f"{len(snapshots) - len(to_expire)}"
-        )
-
 
 @dg.definitions
 def resources() -> dg.Definitions:
@@ -113,7 +70,7 @@ def resources() -> dg.Definitions:
                 config=IcebergCatalogConfig(properties=catalog_properties),
                 namespace=NAMESPACE,
             ),
-            "iceberg_maintenance": IcebergMaintenanceResource(
+            "iceberg_catalog": IcebergCatalogResource(
                 catalog_properties=catalog_properties,
                 namespace=NAMESPACE,
             ),

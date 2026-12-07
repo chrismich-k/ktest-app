@@ -185,32 +185,8 @@ class EntsoeComponent(dg.Component, dg.Model, dg.Resolvable):
                 },
             )
 
-        @dg.op(
-            name=f"{name}_expire_snapshots_op",
-            required_resource_keys={"entsoe_iceberg"},
-        )
-        def _expire_snapshots_op(context: dg.OpExecutionContext) -> None:
-            context.resources.entsoe_iceberg.expire_snapshots(
-                table_name=table_name,
-                max_snapshot_age_weeks=4,
-                min_snapshots_to_keep=5,
-                context=context,
-            )
-
-        @dg.job(name=f"{name}_maintenance_job")
-        def _maintenance_job():
-            _expire_snapshots_op()
-
-        maintenance_schedule = dg.ScheduleDefinition(
-            name=f"{name}_maintenance_schedule",
-            job=_maintenance_job,
-            cron_schedule="0 3 * * 0",
-            execution_timezone=MARKET_TIMEZONE,
-            default_status=dg.DefaultScheduleStatus.RUNNING,
-        )
-
         return dg.Definitions(
             assets=[_asset],
-            jobs=[refresh_job, _maintenance_job],
-            schedules=[_refresh_schedule, maintenance_schedule],
+            jobs=[refresh_job],
+            schedules=[_refresh_schedule],
         )

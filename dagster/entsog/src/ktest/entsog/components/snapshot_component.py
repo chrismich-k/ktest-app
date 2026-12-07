@@ -7,7 +7,6 @@ import pyarrow as pa
 from pyiceberg.expressions import EqualTo
 
 from ktest.entsog.datasets import SNAPSHOTS, parse_snapshot
-from ktest.entsog.maintenance import maintenance_defs
 
 TIMEZONE = "Europe/Brussels"
 ZONE = ZoneInfo(TIMEZONE)
@@ -143,12 +142,8 @@ class EntsogSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
             context.instance.delete_dynamic_partition(partitions_name, key)
             context.log.info(f"removed partition {key} of failed run")
 
-        maintenance_job, maintenance_schedule = maintenance_defs(
-            name, table_name, TIMEZONE
-        )
         return dg.Definitions(
             assets=[_asset],
-            jobs=[job, maintenance_job],
-            schedules=[maintenance_schedule],
+            jobs=[job],
             sensors=[_sensor, _failed_snapshot_sensor],
         )
