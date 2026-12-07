@@ -1,10 +1,10 @@
-"""Shared factory: one raw MaStR asset (+ its own snapshot-retention
-maintenance op/job/schedule) per archive object type. Every instance reads
-the same stichtag's zip and extracts only its own member file(s) - see
-archive.py for why this never downloads the whole ~3GB archive. The 4 raw
-assets are siblings, not a DAG among themselves - no deps= between e.g.
-Katalogwerte and Katalogkategorien, even though Katalogwerte.KatalogKategorieId
-is a real FK: FK resolution is explicitly deferred to dbt.
+"""Shared factory: one raw MaStR asset per archive object type. Every
+instance reads the same stichtag's zip and extracts only its own member
+file(s) - see archive.py for why this never downloads the whole ~3GB
+archive. The 4 raw assets are siblings, not a DAG among themselves - no
+deps= between e.g. Katalogwerte and Katalogkategorien, even though
+Katalogwerte.KatalogKategorieId is a real FK: FK resolution is explicitly
+deferred to dbt.
 """
 
 import os
@@ -30,7 +30,6 @@ def build_raw_archive_asset(
     file_prefix: str,
     field_map: list[FieldSpec],
     description: str,
-    maintenance_cron: str = "0 3 * * 0",
 ) -> dg.Definitions:
     @dg.asset(
         key=key,
@@ -110,32 +109,4 @@ def build_raw_archive_asset(
             },
         )
 
-    @dg.op(
-        name=f"mastr_{table_name.lower()}_expire_snapshots_op",
-        required_resource_keys={"iceberg_maintenance"},
-    )
-    def _expire_snapshots_op(context: dg.OpExecutionContext) -> None:
-        context.resources.iceberg_maintenance.expire_snapshots(
-            table_name=table_name,
-            max_snapshot_age_weeks=12,
-            min_snapshots_to_keep=5,
-            context=context,
-        )
-
-    @dg.job(name=f"mastr_{table_name.lower()}_maintenance_job")
-    def _maintenance_job():
-        _expire_snapshots_op()
-
-    _maintenance_schedule = dg.ScheduleDefinition(
-        name=f"mastr_{table_name.lower()}_maintenance_schedule",
-        job=_maintenance_job,
-        cron_schedule=maintenance_cron,
-        execution_timezone="Europe/Berlin",
-        default_status=dg.DefaultScheduleStatus.RUNNING,
-    )
-
-    return dg.Definitions(
-        assets=[_asset],
-        jobs=[_maintenance_job],
-        schedules=[_maintenance_schedule],
-    )
+    return dg.Definitions(assets=[_asset])

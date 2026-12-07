@@ -1,9 +1,10 @@
 """Weekly maintenance of all Iceberg tables in the Trino catalog.
 
-pyiceberg's expire_snapshots (used by the import code locations) only drops
-snapshots from the table metadata and never deletes a file, so every data
-file, manifest and manifest list ever written stays in the bucket. Trino's
-table procedures do delete them:
+This is the only snapshot expiry: the import code locations used to run
+pyiceberg's expire_snapshots per table, which only drops snapshots from the
+table metadata and never deletes a file, so every data file, manifest and
+manifest list ever written stayed in the bucket. Trino's table procedures do
+delete them:
 
 - optimize: merges small data files within a partition
 - expire_snapshots: drops snapshots older than the retention and deletes the

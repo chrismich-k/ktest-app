@@ -7,7 +7,6 @@ from pyiceberg.expressions import And, GreaterThanOrEqual, LessThan
 
 from ktest.entsog.client import EntsogClient
 from ktest.entsog.datasets import OPERATIONAL_SCHEMA, parse_operational_day
-from ktest.entsog.maintenance import maintenance_defs
 
 TIMEZONE = "Europe/Brussels"
 # run tags for a run over a range of partitions (what single-run backfills
@@ -176,11 +175,8 @@ class EntsogOperationalDataComponent(dg.Component, dg.Model, dg.Resolvable):
                 },
             )
 
-        maintenance_job, maintenance_schedule = maintenance_defs(
-            name, table_name, TIMEZONE
-        )
         return dg.Definitions(
             assets=[_asset],
-            jobs=[refresh_job, maintenance_job],
-            schedules=[_refresh_schedule, maintenance_schedule],
+            jobs=[refresh_job],
+            schedules=[_refresh_schedule],
         )

@@ -7,7 +7,6 @@ Dagster partitions on tables partitioned by year.
 """
 
 import time
-from datetime import UTC, datetime, timedelta
 
 import dagster as dg
 import pyarrow as pa
@@ -74,32 +73,3 @@ class IcebergTablesResource(dg.ConfigurableResource):
                     raise
                 time.sleep(2**attempt)
                 table.refresh()
-
-    def expire_snapshots(
-        self,
-        table_name: str,
-        max_snapshot_age_weeks: int,
-        min_snapshots_to_keep: int,
-        context: dg.OpExecutionContext,
-    ) -> None:
-        """Snapshot retention, same approach as the other code locations
-        (pyiceberg's older_than() has no "keep at least N" on its own)."""
-        table = self._catalog().load_table(f"{self.namespace}.{table_name}")
-        snapshots = sorted(
-            table.metadata.snapshots,
-            key=lambda s: s.timestamp_ms,
-            reverse=True,
-        )
-        cutoff_ms = (
-            datetime.now(UTC) - timedelta(weeks=max_snapshot_age_weeks)
-        ).timestamp() * 1000
-        to_expire = [
-            s.snapshot_id
-            for s in snapshots[min_snapshots_to_keep:]
-            if s.timestamp_ms < cutoff_ms
-        ]
-        if not to_expire:
-            context.log.info(f"{table_name}: nothing to expire")
-            return
-        table.maintenance.expire_snapshots().by_ids(to_expire).commit()
-        context.log.info(f"{table_name}: expired {len(to_expire)} snapshot(s)")

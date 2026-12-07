@@ -86,37 +86,8 @@ def _repair_invalid(wkb: pa.ChunkedArray) -> pa.Array:
     return pa.array(repaired, type=pa.binary())
 
 
-@dg.op(
-    name="osm_postleitzahlen_expire_snapshots_op",
-    required_resource_keys={"iceberg_maintenance"},
-)
-def _expire_snapshots_op(context: dg.OpExecutionContext) -> None:
-    context.resources.iceberg_maintenance.expire_snapshots(
-        table_name="postleitzahlen",
-        max_snapshot_age_weeks=12,
-        min_snapshots_to_keep=5,
-        context=context,
-    )
-
-
-@dg.job(name="osm_postleitzahlen_maintenance_job")
-def _maintenance_job():
-    _expire_snapshots_op()
-
-
-_maintenance_schedule = dg.ScheduleDefinition(
-    name="osm_postleitzahlen_maintenance_schedule",
-    job=_maintenance_job,
-    cron_schedule="0 3 * * 0",
-    execution_timezone="Europe/Berlin",
-    default_status=dg.DefaultScheduleStatus.RUNNING,
-)
-
-
 @dg.definitions
 def defs() -> dg.Definitions:
     return dg.Definitions(
         assets=[postleitzahlen],
-        jobs=[_maintenance_job],
-        schedules=[_maintenance_schedule],
     )

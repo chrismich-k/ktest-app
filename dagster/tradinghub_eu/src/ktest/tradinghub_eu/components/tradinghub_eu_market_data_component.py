@@ -20,14 +20,8 @@ class TheDateParamMode(StrEnum):
     NONE = "none"
 
 
-class TheIcebergRetentionConfig(dg.Model, dg.Resolvable):
-    max_snapshot_age_weeks: int = 12
-    min_snapshots_to_keep: int = 5
-
-
 class TheIcebergConfig(dg.Model, dg.Resolvable):
     table_properties: dict[str, str] = {}
-    retention: TheIcebergRetentionConfig = TheIcebergRetentionConfig()
 
 
 def _seconds_to_cron(seconds: int) -> str:
@@ -123,7 +117,6 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
     user_agent_string: str
     sort_columns: list[str]
     refresh_seconds: int = 14400
-    maintenance_cron: str = "0 3 * * 0"
     iceberg: TheIcebergConfig = TheIcebergConfig()
     # dagster_iceberg's IOManager write mode.
     # "overwrite" (default) replaces whatever's already in the target
@@ -623,7 +616,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
         @dg.asset(
             **asset_kwargs,
             output_required=False,
-            required_resource_keys={"iceberg_maintenance"},
+            required_resource_keys={"iceberg_catalog"},
         )
         def _asset(context: dg.AssetExecutionContext):
             result = _fetch(context)
@@ -635,7 +628,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                 window = partitions_def.time_window_for_partition_key(
                     context.partition_key_range.start
                 )
-                current = context.resources.iceberg_maintenance.read_rows(
+                current = context.resources.iceberg_catalog.read_rows(
                     table_name,
                     And(
                         GreaterThanOrEqual(
@@ -708,50 +701,8 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                 default_status=dg.DefaultScheduleStatus.RUNNING,
             )
 
-        maintenance_job = self._build_maintenance_job()
-        maintenance_schedule = dg.ScheduleDefinition(
-            name=f"tradinghub_eu_{self.endpoint.lower()}_maintenance_schedule",
-            job=maintenance_job,
-            cron_schedule=self.maintenance_cron,
-            execution_timezone="Europe/Berlin",
-            default_status=dg.DefaultScheduleStatus.RUNNING,
-        )
-
         return dg.Definitions(
             assets=[_asset],
-            jobs=[refresh_job, maintenance_job],
-            schedules=[refresh_schedule, maintenance_schedule],
+            jobs=[refresh_job],
+            schedules=[refresh_schedule],
         )
-
-    def _build_maintenance_job(self) -> dg.JobDefinition:
-        """Snapshot-expiry housekeeping for this endpoint's table, modeled as
-        a plain op/job rather than an asset - it doesn't produce a new data
-        version, it just prunes old Iceberg snapshots, so it shouldn't
-        pollute the asset's materialization/freshness history. Kept
-        self-contained per component instance (one job per endpoint) rather
-        than one shared job iterating a static table list, since components
-        can't see each other's resolved config at build_defs time - this
-        keeps each defs.yaml independently deletable, same as its asset.
-        """
-        endpoint = self.endpoint
-        retention = self.iceberg.retention
-
-        @dg.op(
-            name=f"tradinghub_eu_{endpoint.lower()}_expire_snapshots_op",
-            required_resource_keys={"iceberg_maintenance"},
-        )
-        def _expire_snapshots_op(context: dg.OpExecutionContext) -> None:
-            # explicit `-> None` tells Dagster this op has no output at all,
-            # skipping IO-manager handling entirely
-            context.resources.iceberg_maintenance.expire_snapshots(
-                table_name=endpoint,
-                max_snapshot_age_weeks=retention.max_snapshot_age_weeks,
-                min_snapshots_to_keep=retention.min_snapshots_to_keep,
-                context=context,
-            )
-
-        @dg.job(name=f"tradinghub_eu_{endpoint.lower()}_maintenance_job")
-        def _maintenance_job():
-            _expire_snapshots_op()
-
-        return _maintenance_job
