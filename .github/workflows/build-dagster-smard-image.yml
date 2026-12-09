@@ -8,6 +8,12 @@ on:
       - dagster/smard/**
       - .github/workflows/build-dagster-smard-image.yml
 
+concurrency:
+  # one build per image at a time, queued rather than cancelled: the last
+  # merged commit is built last, so its tag is the one left in ktest-argocd
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}/dagster-smard
@@ -81,8 +87,10 @@ jobs:
           git add clusters/hetzner-ktest-juno/dagster/smard
           git commit -m "chore(gitops): update dagster-smard image to ${IMAGE_TAG} [skip ci]"
           # other build workflows may push to the same repo at the same time
-          for attempt in 1 2 3; do
+          for attempt in $(seq 10); do
             git push origin main && exit 0
+            # random back-off: concurrent builds must not retry in lockstep
+            sleep $((RANDOM % 10 + 1))
             git pull --rebase origin main
           done
           exit 1
