@@ -3,15 +3,15 @@ name = "dataware"
 requires-python = ">=3.11,<3.15"
 version = "0.2.0"
 dependencies = [
-    "dagster==1.13.25",
+    "dagster==1.13.32",
     "dagster-aws>=0.29.24",
     "dagster-iceberg>=0.3.14",
     "dagster-postgres>=0.29.24",
     "dagster-dbt",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "pyiceberg[hive]>=0.11.1",
-    "dbt-core>=1.10,<2",
-    "dbt-trino>=1.10.6",
+    "dbt-core>=1.12.8,<2",
+    "dbt-trino>=1.12.0",
     "trino>=0.340.0",
 ]
 
