@@ -56,6 +56,11 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # dagster-iceberg 0.3.14 requires pyiceberg < 0.12: remove once a
+      # dagster-iceberg release allows it
+      - dependency-name: pyiceberg
+        versions: [">=0.12"]
 
   - package-ecosystem: uv
     directory: /dagster/dataware
@@ -68,6 +73,11 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # dagster-iceberg 0.3.14 requires pyiceberg < 0.12: remove once a
+      # dagster-iceberg release allows it
+      - dependency-name: pyiceberg
+        versions: [">=0.12"]
 
   - package-ecosystem: uv
     directory: /dagster/entsoe
@@ -116,6 +126,11 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # dagster-iceberg 0.3.14 requires pyiceberg < 0.12: remove once a
+      # dagster-iceberg release allows it
+      - dependency-name: pyiceberg
+        versions: [">=0.12"]
 
   - package-ecosystem: uv
     directory: /dagster/osm
@@ -128,6 +143,11 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # dagster-iceberg 0.3.14 requires pyiceberg < 0.12: remove once a
+      # dagster-iceberg release allows it
+      - dependency-name: pyiceberg
+        versions: [">=0.12"]
 
   - package-ecosystem: uv
     directory: /dagster/smard
@@ -140,6 +160,11 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # dagster-iceberg 0.3.14 requires pyiceberg < 0.12: remove once a
+      # dagster-iceberg release allows it
+      - dependency-name: pyiceberg
+        versions: [">=0.12"]
 
   - package-ecosystem: uv
     directory: /dagster/tradinghub_eu
@@ -152,6 +177,11 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # dagster-iceberg 0.3.14 requires pyiceberg < 0.12: remove once a
+      # dagster-iceberg release allows it
+      - dependency-name: pyiceberg
+        versions: [">=0.12"]
 
   - package-ecosystem: docker
     directories:
