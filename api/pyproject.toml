@@ -3,7 +3,7 @@ name = "ktest-api"
 requires-python = ">=3.11,<3.15"
 version = "0.1.0"
 dependencies = [
-    "fastapi>=0.142.2",
+    "fastapi>=0.165.2",
     "trino>=0.340.0",
     "uvicorn[standard]>=0.54.0",
 ]

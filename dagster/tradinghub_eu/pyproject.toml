@@ -3,13 +3,13 @@ name = "ktest-tradinghub-eu"
 requires-python = ">=3.11,<3.15"
 version = "0.2.0"
 dependencies = [
-    "dagster==1.13.24",
+    "dagster==1.13.32",
     "dagster-aws>=0.29.24",
     "dagster-iceberg==0.3.14",
     "dagster-postgres>=0.29.24",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "pyiceberg[hive]>=0.11.1",
-    "lxml>=5.3",
+    "lxml>=6.2.1",
 ]
 
 [dependency-groups]
