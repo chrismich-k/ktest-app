@@ -3,10 +3,10 @@ name = "ktest-gie"
 requires-python = ">=3.11,<3.15"
 version = "0.1.1"
 dependencies = [
-    "dagster==1.13.24",
+    "dagster==1.13.32",
     "dagster-aws>=0.29.24",
     "dagster-postgres>=0.29.24",
-    "httpx>=0.28",
+    "httpx>=0.29.0",
     "pyarrow>=26",
     "pyiceberg[pyarrow,pyiceberg-core]>=0.11.1",
 ]
