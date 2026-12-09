@@ -2,12 +2,14 @@
 #
 # - PR titles must be Conventional Commits (squash merge, release-please):
 #   runtime dependencies use "fix(deps): ...", which makes release-please
-#   cut a patch release of the component; development dependencies, GitHub
-#   Actions use "chore(deps...)", which releases nothing.
+#   cut a patch release of the component; development dependencies and
+#   GitHub Actions use "chore(deps...)", which releases nothing.
 # - Every merged PR rebuilds the component's image and deploys it to
-#   staging, so minor/patch updates are grouped into one PR per directory
-#   (groups never span directories, so one PR touches one component).
-#   Major updates come as separate PRs.
+#   staging, so minor/patch updates are grouped into one PR per entry, and
+#   every entry covers one directory: an entry with several `directories`
+#   makes one PR across all of them, and resolving all Python projects in
+#   one job exceeded Dependabot's 55-minute limit. Major updates come as
+#   separate PRs.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -21,11 +23,126 @@ updates:
     groups:
       minor-patch:
         update-types: [minor, patch]
+    ignore:
+      # follows the Node version of the Dockerfile, bumped together by hand
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      # typescript-eslint supports only TypeScript < 6.1 so far; remove
+      # once it supports TypeScript 7
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
+  # one entry per Python project, see above
+  - package-ecosystem: uv
+    directory: /api
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
 
   - package-ecosystem: uv
-    directories:
-      - /api
-      - /dagster/*
+    directory: /dagster/bkg
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/dataware
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/entsoe
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/entsog
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/gie
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/mastr
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/osm
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/smard
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /dagster/tradinghub_eu
     schedule:
       interval: weekly
     commit-message:
@@ -53,6 +170,9 @@ updates:
         update-types:
           - version-update:semver-major
           - version-update:semver-minor
+      # only even (LTS) Node versions
+      - dependency-name: node
+        versions: ["25.x", "27.x", "29.x"]
 
   - package-ecosystem: github-actions
     directory: /
