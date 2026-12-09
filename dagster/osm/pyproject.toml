@@ -6,11 +6,11 @@ version = "0.1.0"
 # image and the instance's S3ComputeLogManager.
 dependencies = [
     "brotli>=1.1",
-    "dagster==1.13.24",
+    "dagster==1.13.32",
     "dagster-aws>=0.29.24",
     "dagster-iceberg>=0.3.14",
     "dagster-postgres>=0.29.24",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "pyiceberg[hive]>=0.11.1",
     "pyogrio>=0.9",
     "shapely>=2.1",
