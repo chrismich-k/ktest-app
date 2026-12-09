@@ -1,0 +1,66 @@
+# Dependency updates for all components.
+#
+# - PR titles must be Conventional Commits (squash merge, release-please):
+#   runtime dependencies use "fix(deps): ...", which makes release-please
+#   cut a patch release of the component; development dependencies, GitHub
+#   Actions use "chore(deps...)", which releases nothing.
+# - Every merged PR rebuilds the component's image and deploys it to
+#   staging, so minor/patch updates are grouped into one PR per directory
+#   (groups never span directories, so one PR touches one component).
+#   Major updates come as separate PRs.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directories:
+      - /api
+      - /dagster/*
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker
+    directories:
+      - /frontend
+      - /api
+      - /dagster/*
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: fix
+      include: scope
+    ignore:
+      # Wheels (pyiceberg-core, pyogrio, ...) depend on the Python version,
+      # and pr-checks.yml reads it from the Dockerfile: change it by hand.
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
