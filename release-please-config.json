@@ -23,7 +23,8 @@
     "frontend": {
       "release-type": "node",
       "component": "frontend",
-      "package-name": "ktest-app"
+      "package-name": "ktest-app",
+      "initial-version": "0.1.0"
     },
     "api": {
       "release-type": "python",
