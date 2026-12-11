@@ -98,7 +98,7 @@ def _patched_handle_output(
                     ],
                 ),
             ),
-            **current_snapshot.model_dump(),
+            **(current_snapshot.model_dump() if current_snapshot else {}),
         },
     )
 
