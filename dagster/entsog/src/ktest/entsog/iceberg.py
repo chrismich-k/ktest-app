@@ -13,7 +13,7 @@ import pyarrow as pa
 from pyiceberg.catalog import Catalog, load_catalog
 from pyiceberg.exceptions import CommitFailedException
 from pyiceberg.expressions import BooleanExpression
-from pyiceberg.table import Table
+from pyiceberg.table import Table, TableProperties
 from pyiceberg.transforms import YearTransform
 
 COMMIT_ATTEMPTS = 4
@@ -41,7 +41,16 @@ class IcebergTablesResource(dg.ConfigurableResource):
             with table.update_schema() as update:
                 update.union_by_name(schema)
             return table
-        with catalog.create_table_transaction(identifier, schema) as txn:
+        # delete-after-commit: every commit deletes the metadata.json files
+        # that drop out of the metadata log (100 versions by default)
+        # instead of leaving them in the bucket for good
+        with catalog.create_table_transaction(
+            identifier,
+            schema,
+            properties={
+                TableProperties.METADATA_DELETE_AFTER_COMMIT_ENABLED: "true"
+            },
+        ) as txn:
             with txn.update_spec() as update:
                 update.add_field(
                     year_column, YearTransform(), f"{year_column}_year"
