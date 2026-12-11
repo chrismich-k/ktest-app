@@ -6,6 +6,7 @@ import dagster as dg
 import pyarrow as pa
 from pyiceberg.expressions import EqualTo
 
+from ktest.entsog.client import API_RETRY_POLICY
 from ktest.entsog.datasets import SNAPSHOTS, parse_snapshot
 
 TIMEZONE = "Europe/Brussels"
@@ -52,6 +53,7 @@ class EntsogSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
             metadata=self.spec.metadata,
             partitions_def=partitions_def,
             pool="entsog_api",
+            retry_policy=API_RETRY_POLICY,
             required_resource_keys={"entsog_api", "entsog_iceberg"},
         )
         def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
@@ -62,7 +64,9 @@ class EntsogSnapshotComponent(dg.Component, dg.Model, dg.Resolvable):
                 raise dg.Failure(
                     f"the API only returns the current state: snapshot"
                     f" {snapshot_date} can only be fetched on that day"
-                    f" (today is {today})"
+                    f" (today is {today})",
+                    # a retry would fail the same way
+                    allow_retries=False,
                 )
 
             with context.resources.entsog_api.client() as client:
