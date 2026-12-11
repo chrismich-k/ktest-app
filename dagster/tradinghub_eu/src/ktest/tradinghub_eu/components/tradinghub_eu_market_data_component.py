@@ -364,6 +364,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
 
         def _fetch(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
             if self.partitioned:
+                assert partitions_def is not None
                 key_range = context.partition_key_range
                 start = date.fromisoformat(key_range.start)
                 end = date.fromisoformat(key_range.end)
@@ -625,6 +626,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                 and context.partition_key_range.start
                 == context.partition_key_range.end
             ):
+                assert partitions_def is not None
                 window = partitions_def.time_window_for_partition_key(
                     context.partition_key_range.start
                 )
@@ -632,10 +634,12 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                     table_name,
                     And(
                         GreaterThanOrEqual(
-                            partition_column, window.start.date().isoformat()
+                            term=partition_column,
+                            value=window.start.date().isoformat(),
                         ),
                         LessThan(
-                            partition_column, window.end.date().isoformat()
+                            term=partition_column,
+                            value=window.end.date().isoformat(),
                         ),
                     ),
                 )
@@ -680,6 +684,7 @@ class TradinghubEuMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
             def refresh_schedule(
                 context: dg.ScheduleEvaluationContext,
             ) -> dg.RunRequest:
+                assert partitions_def is not None
                 now = context.scheduled_execution_time
                 partition_key = partitions_def.get_partition_key_for_timestamp(
                     now.timestamp()

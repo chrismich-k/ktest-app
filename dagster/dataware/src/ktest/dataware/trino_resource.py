@@ -1,4 +1,4 @@
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 import dagster as dg
@@ -19,7 +19,7 @@ class TrinoResource(dg.ConfigurableResource):
     catalog: str
 
     @contextmanager
-    def connect(self) -> Iterator[Connection]:
+    def connect(self) -> Generator[Connection, None, None]:
         auth = (
             trino.auth.BasicAuthentication(self.user, self.password)
             if self.auth_method == "ldap"

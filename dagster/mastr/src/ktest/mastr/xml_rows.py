@@ -19,7 +19,9 @@ from datetime import date, datetime
 from typing import IO, Literal
 
 import pyarrow as pa
-from lxml import etree
+
+# lxml.etree is a compiled module without type stubs
+from lxml import etree  # ty: ignore[missing-module-member]
 
 FieldKind = Literal["string", "int", "bool", "date", "datetime", "decimal"]
 

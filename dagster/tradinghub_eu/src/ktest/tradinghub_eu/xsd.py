@@ -28,7 +28,9 @@ from datetime import date, datetime
 import dagster as dg
 import httpx
 import pyarrow as pa
-from lxml import etree
+
+# lxml.etree is a compiled module without type stubs
+from lxml import etree  # ty: ignore[missing-module-member]
 
 from ktest.tradinghub_eu.http import get as http_get
 
