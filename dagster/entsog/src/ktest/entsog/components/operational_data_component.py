@@ -5,7 +5,7 @@ import dagster as dg
 import pyarrow as pa
 from pyiceberg.expressions import And, GreaterThanOrEqual, LessThan
 
-from ktest.entsog.client import EntsogClient
+from ktest.entsog.client import API_RETRY_POLICY, EntsogClient
 from ktest.entsog.datasets import OPERATIONAL_SCHEMA, parse_operational_day
 
 TIMEZONE = "Europe/Brussels"
@@ -98,6 +98,7 @@ class EntsogOperationalDataComponent(dg.Component, dg.Model, dg.Resolvable):
             # separately): spares the API, and Iceberg commits of
             # overlapping runs would conflict
             pool="entsog_api",
+            retry_policy=API_RETRY_POLICY,
             required_resource_keys={"entsog_api", "entsog_iceberg"},
         )
         def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:

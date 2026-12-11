@@ -28,6 +28,15 @@ MAX_ATTEMPTS = 5
 NO_RESULT_MESSAGE = "No result found"
 
 
+# for the assets: the client's own retries cover outages of about half a
+# minute (2 + 4 + 8 + 16 s); this repeats the step after 5, 10 and 20
+# minutes for longer ones. Safe, since every step overwrites exactly its
+# partitions.
+API_RETRY_POLICY = dg.RetryPolicy(
+    max_retries=3, delay=300, backoff=dg.Backoff.EXPONENTIAL
+)
+
+
 class EntsogApiError(Exception):
     pass
 
