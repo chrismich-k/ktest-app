@@ -94,7 +94,6 @@ jobs:
         run: uv run --no-sync ruff check .
 
       - name: ty check
-        if: matrix.dir == 'api'
         run: uv run --no-sync ty check
 
       # the dbt manifest of dataware is prepared as in its Dockerfile
