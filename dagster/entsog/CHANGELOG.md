@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/dagster-entsog-v0.1.1...dagster-entsog-v0.2.0) (2026-12-11)
+
+
+### Features
+
+* **dagster:** delete old Iceberg metadata files in entsoe, entsog and gie ([#62](https://github.com/chrismich-k/ktest-app/issues/62)) ([5bab4d8](https://github.com/chrismich-k/ktest-app/commit/5bab4d88d2c13bd8d489d0de3bffcc46a9a7634d))
+* **dagster:** retry ENTSOG assets after API outages ([#63](https://github.com/chrismich-k/ktest-app/issues/63)) ([9f66f63](https://github.com/chrismich-k/ktest-app/commit/9f66f63e4cdfe5b080c6880934904f10975b49a8))
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-patch group across 1 directory with 7 updates ([#33](https://github.com/chrismich-k/ktest-app/issues/33)) ([49a739a](https://github.com/chrismich-k/ktest-app/commit/49a739af252333375228c261e8ec6193c9bda13d))
+* **deps:** update pyiceberg[pyarrow,pyiceberg-core] requirement ([#35](https://github.com/chrismich-k/ktest-app/issues/35)) ([20db799](https://github.com/chrismich-k/ktest-app/commit/20db799dfed4047cba6ea68933edd9bd3b7c87d7))
+
+
+### Code Refactoring
+
+* **dagster:** drop per-table snapshot expiry in favour of dataware maintenance ([#8](https://github.com/chrismich-k/ktest-app/issues/8)) ([c81218e](https://github.com/chrismich-k/ktest-app/commit/c81218efd3b9de96be5b5de2a3d27ccf56ee4850))
+
 ## [0.1.1](https://github.com/chrismich-k/ktest-app/compare/dagster-entsog-v0.1.0...dagster-entsog-v0.1.1) (2026-12-04)
 
 
