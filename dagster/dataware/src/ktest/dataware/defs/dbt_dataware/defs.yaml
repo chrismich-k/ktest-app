@@ -8,6 +8,14 @@ attributes:
   # always rebuilds everything that is selected.
   cli_args:
     - build
+  # dbt and the Iceberg maintenance job (iceberg_maintenance.py) write the
+  # same tables through Trino: one at a time. Two dbt runs at once replace
+  # the same table through the same fixed <model>__dbt_tmp name and can
+  # leave it pointing at deleted metadata (ICEBERG_MISSING_METADATA).
+  # Limit of the pool: pool-limits.txt in the cluster config.
+  op:
+    name: dataware
+    pool: dataware_iceberg_writes
   translation:
     group_name: dataware
     # prefix only our own models; sources must keep the asset keys of the
