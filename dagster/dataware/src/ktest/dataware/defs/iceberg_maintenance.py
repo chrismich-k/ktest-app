@@ -35,7 +35,9 @@ def _quote(identifier: str) -> str:
     return '"' + identifier.replace('"', '""') + '"'
 
 
-@dg.op
+# same pool as the dbt models (dbt_dataware/defs.yaml): never rewrite or
+# delete files while dbt replaces a table
+@dg.op(pool="dataware_iceberg_writes")
 def maintain_iceberg_tables(
     context: dg.OpExecutionContext,
     config: IcebergMaintenanceConfig,
