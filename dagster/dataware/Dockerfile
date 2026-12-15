@@ -32,14 +32,20 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 # runs as an unprivileged user (like the api), so everything it writes to
 # must belong to it:
-# - dbt writes its run artifacts into dbt/target and dbt/logs
+# - dbt writes its run artifacts into target/ and logs/ of the project it
+#   runs in: dagster-dbt runs the copy in the defs state
+#   (.local_defs_state/<component>/project), not dbt/
 # - run pods get DAGSTER_HOME=/opt/dagster/dagster_home with dagster.yaml
 #   mounted into it; Dagster's telemetry writes logs/ and .telemetry/ there
 #   and fails the run if it can't
 # HOME points at /tmp for library caches (nobody's home doesn't exist), and
 # without usage stats dbt doesn't write a .user.yml next to profiles.yml.
-RUN mkdir -p dbt/target dbt/logs /opt/dagster/dagster_home \
-    && chown -R nobody:nogroup dbt/target dbt/logs /opt/dagster/dagster_home
+RUN for project in dbt src/ktest/dataware/defs/.local_defs_state/*/project; do \
+        mkdir -p "$project/target" "$project/logs" \
+        && chown -R nobody:nogroup "$project/target" "$project/logs"; \
+    done \
+    && mkdir -p /opt/dagster/dagster_home \
+    && chown nobody:nogroup /opt/dagster/dagster_home
 ENV HOME=/tmp \
     DBT_SEND_ANONYMOUS_USAGE_STATS=false
 USER nobody
