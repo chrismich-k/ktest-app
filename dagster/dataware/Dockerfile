@@ -30,5 +30,19 @@ COPY --from=builder /app/dbt ./dbt
 COPY pyproject.toml ./
 ENV PATH="/app/.venv/bin:$PATH"
 
+# runs as an unprivileged user (like the api), so everything it writes to
+# must belong to it:
+# - dbt writes its run artifacts into dbt/target and dbt/logs
+# - run pods get DAGSTER_HOME=/opt/dagster/dagster_home with dagster.yaml
+#   mounted into it; Dagster's telemetry writes logs/ and .telemetry/ there
+#   and fails the run if it can't
+# HOME points at /tmp for library caches (nobody's home doesn't exist), and
+# without usage stats dbt doesn't write a .user.yml next to profiles.yml.
+RUN mkdir -p dbt/target dbt/logs /opt/dagster/dagster_home \
+    && chown -R nobody:nogroup dbt/target dbt/logs /opt/dagster/dagster_home
+ENV HOME=/tmp \
+    DBT_SEND_ANONYMOUS_USAGE_STATS=false
+USER nobody
+
 EXPOSE 4266
 CMD ["dagster", "api", "grpc", "-m", "ktest.dataware.definitions", "-p", "4266", "-h", "0.0.0.0"]
