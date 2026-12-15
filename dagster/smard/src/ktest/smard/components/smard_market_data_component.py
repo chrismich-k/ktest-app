@@ -1,5 +1,4 @@
 import time
-from datetime import UTC, datetime
 
 import dagster as dg
 import httpx
@@ -10,8 +9,25 @@ SMARD_CONFIG_URL = (
     "https://www.smard.de/app/chart_configuration/"
     "market_data_configuration.json"
 )
-DAY_MS = 24 * 60 * 60 * 1000
 REQUEST_DELAY_SECONDS = 0.1
+PARTITION_RANGE_START_TAG = "dagster/asset_partition_range_start"
+PARTITION_RANGE_END_TAG = "dagster/asset_partition_range_end"
+
+
+def _chunks_for(
+    chunk_timestamps: list[int], start_ms: int, end_ms: int
+) -> list[int]:
+    """Start timestamps of the SMARD chunks covering [start_ms, end_ms).
+
+    A chunk runs from its own timestamp to the next one (a week for
+    quarter-hourly data, starting Monday 00:00 German time, i.e. not at a
+    UTC day boundary): the last chunk starting at or before start_ms plus
+    every later one starting before end_ms.
+    """
+    ordered = sorted(chunk_timestamps)
+    before = [t for t in ordered if t <= start_ms]
+    first = before[-1] if before else start_ms
+    return [t for t in ordered if first <= t < end_ms]
 
 
 def _pairs_for(
@@ -47,6 +63,11 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
     data_id x region pair within it - and writes them into a single Iceberg
     table, partitioned by day.
 
+    A run writes a range of days (up to a week, see backfill_policy) and
+    fetches each SMARD chunk overlapping it once. The refresh schedule
+    re-fetches the last `refresh_lookback_days` days every day, which picks
+    up late publications and corrections.
+
     SMARD's own chart configuration (market_data_configuration.json) groups
     data_ids by category/subcategory (e.g. category=3 "Markt", sub=31
     "Physikalischer Stromfluss") and declares each data_id's resolution and
@@ -66,6 +87,8 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
     sub_id: int
     resolution: str
     start_date: str
+    refresh_cron: str = "0 6 * * *"
+    refresh_lookback_days: int = 3
     spec: dg.ResolvedAssetSpec
 
     def build_defs(self, context: dg.ComponentLoadContext) -> dg.Definitions:
@@ -80,6 +103,11 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=self.spec.kinds,
             metadata={**self.spec.metadata, "partition_expr": "timestamp"},
             partitions_def=partitions_def,
+            # a range of days per run: SMARD serves quarter-hourly data in
+            # weekly chunks, so a week costs about the same as a single day
+            backfill_policy=dg.BackfillPolicy.multi_run(
+                max_partitions_per_run=7
+            ),
             # Iceberg commits use optimistic concurrency per table; writing
             # multiple partitions of this asset in parallel causes commit
             # conflicts (CommitFailedException). Serialize writes to it via
@@ -87,11 +115,9 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
             pool="smard_iceberg_writes",
         )
         def _asset(context: dg.AssetExecutionContext) -> dg.MaterializeResult:
-            day_start = datetime.strptime(
-                context.partition_key, "%Y-%m-%d"
-            ).replace(tzinfo=UTC)
-            day_start_ms = int(day_start.timestamp() * 1000)
-            day_end_ms = day_start_ms + DAY_MS
+            window = context.partition_time_window
+            start_ms = int(window.start.timestamp() * 1000)
+            end_ms = int(window.end.timestamp() * 1000)
 
             timestamps: list[int] = []
             regions: list[str] = []
@@ -114,22 +140,22 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                             f"index_{self.resolution}.json"
                         )
                         index.raise_for_status()
-                        chunk_timestamps = index.json()["timestamps"]
-                        candidates = [
-                            t for t in chunk_timestamps if t <= day_start_ms
-                        ]
-                        if not candidates:
+                        chunks = _chunks_for(
+                            index.json()["timestamps"], start_ms, end_ms
+                        )
+                        if not chunks:
                             skipped += 1
                             continue
-                        chunk_ts = max(candidates)
 
-                        series_resp = client.get(
-                            f"{SMARD_BASE_URL}/{data_id}/{region}/"
-                            f"{data_id}_{region}_{self.resolution}_"
-                            f"{chunk_ts}.json"
-                        )
-                        series_resp.raise_for_status()
-                        series = series_resp.json()["series"]
+                        series = []
+                        for chunk_ts in chunks:
+                            series_resp = client.get(
+                                f"{SMARD_BASE_URL}/{data_id}/{region}/"
+                                f"{data_id}_{region}_{self.resolution}_"
+                                f"{chunk_ts}.json"
+                            )
+                            series_resp.raise_for_status()
+                            series.extend(series_resp.json()["series"])
                     except httpx.HTTPError as e:
                         context.log.warning(
                             f"Skipping data_id={data_id} region={region}: {e}"
@@ -138,7 +164,7 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                         continue
 
                     for ts, value in series:
-                        if day_start_ms <= ts < day_end_ms:
+                        if start_ms <= ts < end_ms:
                             timestamps.append(ts * 1000)
                             regions.append(region)
                             data_ids.append(data_id)
@@ -147,8 +173,9 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                     time.sleep(REQUEST_DELAY_SECONDS)
 
             context.log.info(
-                f"Fetched {len(timestamps)} rows for partition "
-                f"{context.partition_key} ({skipped}/{len(pairs)} pairs "
+                f"Fetched {len(timestamps)} rows for "
+                f"{window.start.date()}..{window.end.date()} "
+                f"({skipped}/{len(pairs)} pairs "
                 f"skipped/unavailable)"
             )
 
@@ -170,4 +197,37 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
                 },
             )
 
-        return dg.Definitions(assets=[_asset])
+        name = "_".join(self.spec.key.path)
+        refresh_job = dg.define_asset_job(
+            name=f"{name}_refresh_job",
+            selection=[self.spec.key],
+            partitions_def=partitions_def,
+        )
+        lookback = self.refresh_lookback_days
+
+        @dg.schedule(
+            name=f"{name}_refresh_schedule",
+            cron_schedule=self.refresh_cron,
+            job=refresh_job,
+            execution_timezone="Europe/Berlin",
+            default_status=dg.DefaultScheduleStatus.RUNNING,
+        )
+        def _refresh_schedule(
+            context: dg.ScheduleEvaluationContext,
+        ) -> dg.RunRequest:
+            # one run over the last `lookback` complete UTC days
+            keys = partitions_def.get_partition_keys(
+                current_time=context.scheduled_execution_time
+            )[-lookback:]
+            return dg.RunRequest(
+                tags={
+                    PARTITION_RANGE_START_TAG: keys[0],
+                    PARTITION_RANGE_END_TAG: keys[-1],
+                },
+            )
+
+        return dg.Definitions(
+            assets=[_asset],
+            jobs=[refresh_job],
+            schedules=[_refresh_schedule],
+        )
