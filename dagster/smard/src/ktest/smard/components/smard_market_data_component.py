@@ -10,8 +10,6 @@ SMARD_CONFIG_URL = (
     "market_data_configuration.json"
 )
 REQUEST_DELAY_SECONDS = 0.1
-PARTITION_RANGE_START_TAG = "dagster/asset_partition_range_start"
-PARTITION_RANGE_END_TAG = "dagster/asset_partition_range_end"
 
 
 def _chunks_for(
@@ -63,10 +61,10 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
     data_id x region pair within it - and writes them into a single Iceberg
     table, partitioned by day.
 
-    A run writes a range of days (up to a week, see backfill_policy) and
-    fetches each SMARD chunk overlapping it once. The refresh schedule
-    re-fetches the last `refresh_lookback_days` days every day, which picks
-    up late publications and corrections.
+    A run writes one day: the dagster-iceberg IO manager (0.3.14) can't
+    store a range of partitions. The refresh schedule re-fetches the last
+    `refresh_lookback_days` days every day, one run per day, which picks up
+    late publications and corrections.
 
     SMARD's own chart configuration (market_data_configuration.json) groups
     data_ids by category/subcategory (e.g. category=3 "Markt", sub=31
@@ -103,11 +101,6 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
             kinds=self.spec.kinds,
             metadata={**self.spec.metadata, "partition_expr": "timestamp"},
             partitions_def=partitions_def,
-            # a range of days per run: SMARD serves quarter-hourly data in
-            # weekly chunks, so a week costs about the same as a single day
-            backfill_policy=dg.BackfillPolicy.multi_run(
-                max_partitions_per_run=7
-            ),
             # Iceberg commits use optimistic concurrency per table; writing
             # multiple partitions of this asset in parallel causes commit
             # conflicts (CommitFailedException). Serialize writes to it via
@@ -214,17 +207,18 @@ class SmardMarketDataComponent(dg.Component, dg.Model, dg.Resolvable):
         )
         def _refresh_schedule(
             context: dg.ScheduleEvaluationContext,
-        ) -> dg.RunRequest:
-            # one run over the last `lookback` complete UTC days
+        ) -> list[dg.RunRequest]:
+            # one run per day over the last `lookback` complete UTC days
             keys = partitions_def.get_partition_keys(
                 current_time=context.scheduled_execution_time
             )[-lookback:]
-            return dg.RunRequest(
-                tags={
-                    PARTITION_RANGE_START_TAG: keys[0],
-                    PARTITION_RANGE_END_TAG: keys[-1],
-                },
-            )
+            # several requests need a run_key each; it must include the
+            # tick, as Dagster skips run_keys the schedule already used
+            tick = context.scheduled_execution_time.date().isoformat()
+            return [
+                dg.RunRequest(partition_key=key, run_key=f"{key}@{tick}")
+                for key in keys
+            ]
 
         return dg.Definitions(
             assets=[_asset],
