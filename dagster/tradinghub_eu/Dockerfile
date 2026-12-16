@@ -15,5 +15,15 @@ COPY --from=builder /app/src ./src
 COPY pyproject.toml ./
 ENV PATH="/app/.venv/bin:$PATH"
 
+# runs as an unprivileged user (like the api and dataware). Run pods get
+# DAGSTER_HOME=/opt/dagster/dagster_home with dagster.yaml mounted into it;
+# Dagster's telemetry, if enabled, writes logs/ and .telemetry/ there and
+# fails the run if it can't. HOME points at /tmp for library caches
+# (nobody's home doesn't exist); temporary files go to /tmp as well.
+RUN mkdir -p /opt/dagster/dagster_home \
+    && chown nobody:nogroup /opt/dagster/dagster_home
+ENV HOME=/tmp
+USER nobody
+
 EXPOSE 4266
 CMD ["dagster", "api", "grpc", "-m", "ktest.tradinghub_eu.definitions", "-p", "4266", "-h", "0.0.0.0"]
