@@ -11,11 +11,13 @@ COPY . .
 RUN npm run build
 
 # Stage 2: Bereitstellung via Nginx
-FROM nginx:alpine
-# Kopiere den Build-Output (passe 'dist' an, falls dein Ordner anders heißt!)
+# nginx-unprivileged runs as user nginx (uid/gid 101), listens on 8080 and
+# writes its pid and temp files to /tmp; it reads the files below as that
+# user, so they stay owned by root
+FROM nginxinc/nginx-unprivileged:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
-# Kopiere unsere Custom Nginx Konfiguration für den Router-Fix
+# Custom Nginx-Konfiguration für den Router-Fix
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-EXPOSE 80
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]
