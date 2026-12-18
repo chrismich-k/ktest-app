@@ -5,9 +5,11 @@
   Ingress with the oauth2-proxy middleware covers exactly this prefix
 """
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI
 
+from mein_sonnenstrom.api import pv_systems
 from mein_sonnenstrom.api.auth import CurrentUser, User
+from mein_sonnenstrom.api.csrf import require_own_origin
 
 app = FastAPI(
     title="meinSonnenstrom API",
@@ -24,7 +26,7 @@ def health() -> dict[str, str]:
 
 
 # everything a logged-in user reads or changes about their own data
-me = APIRouter(prefix="/me")
+me = APIRouter(prefix="/me", dependencies=[Depends(require_own_origin)])
 
 
 @me.get("")
@@ -32,5 +34,6 @@ def read_me(user: CurrentUser) -> User:
     return user
 
 
+me.include_router(pv_systems.router)
 api.include_router(me)
 app.include_router(api)
