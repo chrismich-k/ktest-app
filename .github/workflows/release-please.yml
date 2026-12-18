@@ -112,6 +112,7 @@ jobs:
           case "$COMPONENT_PATH" in
             frontend) image="$repo" ;;
             api) image="$repo/api" ;;
+            mein-sonnenstrom-*) image="$repo/$COMPONENT_PATH" ;;
             dagster/*)
               name="${COMPONENT_PATH#dagster/}"
               image="$repo/dagster-${name//_/-}"

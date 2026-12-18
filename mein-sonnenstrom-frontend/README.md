@@ -1,0 +1,21 @@
+# meinSonnenstrom frontend
+
+React SPA of meinSonnenstrom (Vite, TanStack Router and Query, Tailwind,
+shadcn/ui), set up like `../frontend`. Users log in to maintain the data of
+their PV system.
+
+## Login
+
+The login belongs to the app's oauth2-proxy on the same host, not to this
+code: the SPA only links to `/oauth2/start?rd=<path>` (login or
+registration at Keycloak) and `/oauth2/sign_out` (logout), and asks
+`GET /api/me` who is logged in (401: nobody). The session is an httpOnly
+cookie, so no token ever reaches the browser's JavaScript.
+
+## Commands
+
+- `npm run dev`: Vite dev server; proxies `/api` to `localhost:8001`
+  (`../mein-sonnenstrom-api`); without oauth2-proxy `/api/me` answers 401,
+  so the pages show the logged-out state
+- `npm run build`: `tsc -b` then `vite build` into `dist/`
+- `npm run lint`: ESLint

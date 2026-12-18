@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       python: ${{ steps.detect.outputs.python }}
-      frontend: ${{ steps.detect.outputs.frontend }}
+      node: ${{ steps.detect.outputs.node }}
       images: ${{ steps.detect.outputs.images }}
     steps:
       - name: Checkout repository
@@ -41,26 +41,28 @@ jobs:
           fi
 
           python='[]'
-          for dir in api dagster/*/; do
+          for dir in api mein-sonnenstrom-api dagster/*/; do
             dir="${dir%/}"
             if [ "$all" = true ] || grep -q "^$dir/" <<< "$changed"; then
               python=$(jq -c --arg d "$dir" '. + [$d]' <<< "$python")
             fi
           done
 
-          frontend=false
-          images="$python"
-          if [ "$all" = true ] || grep -q '^frontend/' <<< "$changed"; then
-            frontend=true
-            images=$(jq -c '. + ["frontend"]' <<< "$images")
-          fi
+          node='[]'
+          for dir in frontend mein-sonnenstrom-frontend; do
+            if [ "$all" = true ] || grep -q "^$dir/" <<< "$changed"; then
+              node=$(jq -c --arg d "$dir" '. + [$d]' <<< "$node")
+            fi
+          done
+
+          images=$(jq -c --argjson n "$node" '. + $n' <<< "$python")
 
           {
             echo "python=$python"
-            echo "frontend=$frontend"
+            echo "node=$node"
             echo "images=$images"
           } >> "$GITHUB_OUTPUT"
-          echo "python: $python, frontend: $frontend"
+          echo "python: $python, node: $node"
 
   python:
     needs: changes
@@ -105,13 +107,17 @@ jobs:
           fi
           uv run --no-sync --env-file .env.example dg check defs
 
-  frontend:
+  node:
     needs: changes
-    if: needs.changes.outputs.frontend == 'true'
+    if: needs.changes.outputs.node != '[]'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        dir: ${{ fromJSON(needs.changes.outputs.node) }}
     defaults:
       run:
-        working-directory: frontend
+        working-directory: ${{ matrix.dir }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -121,7 +127,7 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -158,7 +164,7 @@ jobs:
   passed:
     name: PR checks passed
     if: always()
-    needs: [changes, python, frontend, docker]
+    needs: [changes, python, node, docker]
     runs-on: ubuntu-latest
     steps:
       - name: Fail if a check failed or was cancelled

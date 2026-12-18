@@ -32,9 +32,41 @@ updates:
       - dependency-name: typescript
         update-types: [version-update:semver-major]
 
+  - package-ecosystem: npm
+    directory: /mein-sonnenstrom-frontend
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      # follows the Node version of the Dockerfile, bumped together by hand
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
+      # typescript-eslint supports only TypeScript < 6.1 so far; remove
+      # once it supports TypeScript 7
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+
   # one entry per Python project, see above
   - package-ecosystem: uv
     directory: /api
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      prefix-development: chore
+      include: scope
+    groups:
+      minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: uv
+    directory: /mein-sonnenstrom-api
     schedule:
       interval: weekly
     commit-message:
@@ -187,6 +219,8 @@ updates:
     directories:
       - /frontend
       - /api
+      - /mein-sonnenstrom-frontend
+      - /mein-sonnenstrom-api
       - /dagster/*
     schedule:
       interval: monthly
