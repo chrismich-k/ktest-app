@@ -1,0 +1,26 @@
+import { createRootRoute, Link, Outlet } from '@tanstack/react-router'
+import { Sun } from 'lucide-react'
+import { Account } from '@/components/account'
+
+export const Route = createRootRoute({
+  component: () => (
+    <div className="min-h-screen bg-background text-foreground">
+      <nav className="flex items-center gap-4 border-b p-4">
+        <Link to="/" className="flex items-center gap-2 font-semibold">
+          <Sun className="size-5 text-amber-500" aria-hidden="true" />
+          meinSonnenstrom
+        </Link>
+        <Link to="/meine-anlage" className="font-medium hover:underline [&.active]:text-amber-600">
+          Meine Anlage
+        </Link>
+        <div className="ml-auto">
+          <Account />
+        </div>
+      </nav>
+
+      <main className="p-4">
+        <Outlet />
+      </main>
+    </div>
+  ),
+})

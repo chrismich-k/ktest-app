@@ -1,0 +1,100 @@
+name: Build and Push meinSonnenstrom Frontend Image
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - mein-sonnenstrom-frontend/**
+      - .github/workflows/build-mein-sonnenstrom-frontend-image.yml
+
+concurrency:
+  # one build per image at a time, queued rather than cancelled: the last
+  # merged commit is built last, so its tag is the one left in ktest-argocd
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}/mein-sonnenstrom-frontend
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          tags: |
+            type=raw,value=latest
+            type=sha,format=short,priority=900
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./mein-sonnenstrom-frontend
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Setup Kustomize
+        uses: imranismail/setup-kustomize@53f941b41dca13ed61874bbc6b4b6e1562877530 # v3.0.0
+        # a fixed kustomize release; the default "*" installs
+        # whatever is newest at build time (not updated by Dependabot)
+        with:
+          kustomize-version: "5.8.3"
+
+      # ktest-argocd: clusters/hetzner-ktest-juno/mein-sonnenstrom-staging/frontend
+      # (own ArgoCD Application); it reuses the ktest-frontend base of
+      # ktest-gitops, which names the image "ktest-frontend"
+      - name: Update GitOps Repository
+        env:
+          GITOPS_TOKEN: ${{ secrets.GITOPS_TOKEN }}
+          # short commit SHA tag (e.g. sha-a1b2c3d) from the meta outputs
+          IMAGE_TAG: ${{ steps.meta.outputs.version }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
+          git clone https://x-access-token:${GITOPS_TOKEN}@github.com/chrismich-k/ktest-argocd.git gitops
+          cd gitops
+
+          FULL_IMAGE_NAME="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
+          (cd clusters/hetzner-ktest-juno/mein-sonnenstrom-staging/frontend \
+            && kustomize edit set image "ktest-frontend=${FULL_IMAGE_NAME}:${IMAGE_TAG}")
+
+          if git diff --quiet; then
+            echo "Image tag unchanged."
+            exit 0
+          fi
+          git add clusters/hetzner-ktest-juno/mein-sonnenstrom-staging/frontend
+          git commit -m "chore(gitops): update mein-sonnenstrom-frontend image to ${IMAGE_TAG} [skip ci]"
+          # other build workflows may push to the same repo at the same time
+          for attempt in $(seq 10); do
+            git push origin main && exit 0
+            # random back-off: concurrent builds must not retry in lockstep
+            sleep $((RANDOM % 10 + 1))
+            git pull --rebase origin main
+          done
+          exit 1

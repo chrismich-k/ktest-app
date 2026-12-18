@@ -31,6 +31,18 @@
       "component": "api",
       "package-name": "ktest-api"
     },
+    "mein-sonnenstrom-frontend": {
+      "release-type": "node",
+      "component": "mein-sonnenstrom-frontend",
+      "package-name": "mein-sonnenstrom-frontend",
+      "initial-version": "0.1.0"
+    },
+    "mein-sonnenstrom-api": {
+      "release-type": "python",
+      "component": "mein-sonnenstrom-api",
+      "package-name": "mein-sonnenstrom-api",
+      "initial-version": "0.1.0"
+    },
     "dagster/bkg": {
       "release-type": "python",
       "component": "dagster-bkg",
