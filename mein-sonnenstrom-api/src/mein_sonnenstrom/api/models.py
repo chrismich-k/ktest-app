@@ -1,0 +1,104 @@
+"""Tables. Every change needs an Alembic migration (see README.md)."""
+
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    MetaData,
+    Numeric,
+    func,
+)
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    mapped_column,
+    relationship,
+)
+
+
+class Base(DeclarativeBase):
+    # fixed constraint names, so that migrations can refer to them
+    metadata = MetaData(
+        naming_convention={
+            "ix": "ix_%(column_0_label)s",
+            "uq": "uq_%(table_name)s_%(column_0_name)s",
+            "ck": "ck_%(table_name)s_%(constraint_name)s",
+            "fk": (
+                "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s"
+            ),
+            "pk": "pk_%(table_name)s",
+        }
+    )
+
+
+class PvSystem(Base):
+    """A PV system as its owner describes it."""
+
+    __tablename__ = "pv_system"
+    __table_args__ = (
+        CheckConstraint("inverter_power_kw > 0", name="inverter_power"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    # "sub" of the Keycloak user
+    owner_sub: Mapped[str] = mapped_column(index=True)
+    name: Mapped[str]
+    postal_code: Mapped[str | None]
+    commissioned_on: Mapped[date | None]
+    # sum of the inverters' rated AC power
+    inverter_power_kw: Mapped[float | None] = mapped_column(
+        Numeric(10, 3, asdecimal=False)
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    arrays: Mapped[list["PvArray"]] = relationship(
+        order_by="PvArray.position",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
+
+
+class PvArray(Base):
+    """Modules of a PV system with the same tilt and azimuth."""
+
+    __tablename__ = "pv_array"
+    __table_args__ = (
+        CheckConstraint("peak_power_kwp > 0", name="peak_power"),
+        CheckConstraint("tilt_deg BETWEEN 0 AND 90", name="tilt"),
+        CheckConstraint(
+            "azimuth_deg >= 0 AND azimuth_deg < 360", name="azimuth"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE"), index=True
+    )
+    # order in the owner's list
+    position: Mapped[int]
+    name: Mapped[str]
+    # sum of the modules' rated DC power
+    peak_power_kwp: Mapped[float] = mapped_column(
+        Numeric(10, 3, asdecimal=False)
+    )
+    # 0 = horizontal, 90 = vertical
+    tilt_deg: Mapped[float | None] = mapped_column(
+        Numeric(4, 1, asdecimal=False)
+    )
+    # compass direction the modules face: 0 = north, 90 = east, 180 = south
+    azimuth_deg: Mapped[float | None] = mapped_column(
+        Numeric(4, 1, asdecimal=False)
+    )
