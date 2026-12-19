@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import date, datetime
+from enum import StrEnum
 
 from sqlalchemy import (
     CheckConstraint,
@@ -9,6 +10,7 @@ from sqlalchemy import (
     ForeignKey,
     MetaData,
     Numeric,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import (
@@ -142,3 +144,37 @@ class MastrUnit(Base):
     secondary_direction: Mapped[str | None]
     secondary_tilt: Mapped[str | None]
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Meter(StrEnum):
+    # everything the PV system has produced
+    PRODUCTION = "production"
+    # the part of it that went into the grid
+    FEED_IN = "feed_in"
+
+
+class MeterReading(Base):
+    """State of one of a PV system's energy meters at a point in time."""
+
+    __tablename__ = "meter_reading"
+    __table_args__ = (
+        CheckConstraint("meter IN ('production', 'feed_in')", name="meter"),
+        CheckConstraint("energy_kwh >= 0", name="energy"),
+        # also the index for reading a PV system's meters in order
+        UniqueConstraint("pv_system_id", "meter", "read_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE")
+    )
+    # a Meter
+    meter: Mapped[str]
+    read_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # total since the meter started
+    energy_kwh: Mapped[float] = mapped_column(Numeric(12, 3, asdecimal=False))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

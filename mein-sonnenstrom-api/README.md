@@ -26,6 +26,8 @@ Postgres (CloudNativePG in the cluster) with SQLAlchemy: `pv_system` belongs
 to a user (`owner_sub`), `pv_array` holds its module areas, each with its own
 tilt and azimuth (0 = north, 90 = east, 180 = south). `mastr_unit` is the
 last known state of looked-up MaStR units; arrays can refer to one.
+`meter_reading` holds the states of a PV system's meters (production and
+feed-in) at any points in time; the energy in between is their difference.
 
 Migrations (Alembic, `src/mein_sonnenstrom/api/migrations`) run as init
 container before the API starts:
@@ -37,7 +39,7 @@ uv run --env-file .env python -m mein_sonnenstrom.api.migrate
 After a change in `models.py` create one and review it:
 
 ```sh
-uv run --env-file .env alembic revision --autogenerate --rev-id 0003 -m "..."
+uv run --env-file .env alembic revision --autogenerate --rev-id 0004 -m "..."
 ```
 
 During a rollout the old version still runs on the new schema, so first only
@@ -95,7 +97,12 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET|POST /api/me/pv-systems`, `PUT|DELETE /api/me/pv-systems/{id}`: the
   user's PV systems with their arrays; somebody else's answer 404. `PUT`
   replaces the whole PV system: arrays missing in the list are deleted.
-
+- `GET|POST /api/me/pv-systems/{id}/meter-readings`,
+  `DELETE /api/me/pv-systems/{id}/meter-readings/{reading_id}`: meter
+  readings. `POST` takes a list and stores all or none (422 if a meter would
+  run backwards or a time has two values); readings already stored are
+  skipped, so a file can be imported again. Times without an offset are
+  German local time.
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
   does not answer

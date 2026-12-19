@@ -63,6 +63,21 @@ export type PvSystemInput = Pick<
   "name" | "postal_code" | "commissioned_on" | "inverter_power_kw"
 > & { arrays: (Omit<PvArray, "id"> & { id?: string })[] }
 
+// production: everything the PV system produced; feed_in: the part of it
+// that went into the grid
+export type Meter = "production" | "feed_in"
+
+// state of a meter at a point in time
+export type MeterReading = {
+  id: string
+  meter: Meter
+  read_at: string
+  energy_kwh: number
+}
+
+// read_at without an offset: German local time
+export type MeterReadingInput = Omit<MeterReading, "id">
+
 export class ApiError extends Error {
   status: number
 
@@ -141,6 +156,58 @@ export function useDeletePvSystem(id: string) {
     mutationFn: () => request<void>(`${pvSystems}/${id}`, "DELETE"),
     ...useRefreshPvSystems(),
   })
+}
+
+const meterReadings = (systemId: string) =>
+  `${pvSystems}/${systemId}/meter-readings`
+
+// in the order of their times
+export function useMeterReadings(systemId: string) {
+  return useQuery({
+    queryKey: ["meter-readings", systemId],
+    queryFn: () => request<MeterReading[]>(meterReadings(systemId)),
+  })
+}
+
+function useRefreshMeterReadings(systemId: string) {
+  const queryClient = useQueryClient()
+  return {
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["meter-readings", systemId] }),
+  }
+}
+
+// stores all readings or none; those already stored are skipped
+export function useAddMeterReadings(systemId: string) {
+  return useMutation({
+    mutationFn: (readings: MeterReadingInput[]) =>
+      request<{ added: number; unchanged: number }>(
+        meterReadings(systemId),
+        "POST",
+        { readings },
+      ),
+    ...useRefreshMeterReadings(systemId),
+  })
+}
+
+export function useDeleteMeterReading(systemId: string) {
+  return useMutation({
+    mutationFn: (id: string) =>
+      request<void>(`${meterReadings(systemId)}/${id}`, "DELETE"),
+    ...useRefreshMeterReadings(systemId),
+  })
+}
+
+export function meterReadingErrorMessage(error: Error) {
+  if (error instanceof ApiError) {
+    if (error.status === 404)
+      return "Diesen Eintrag gibt es nicht mehr. Bitte lade die Seite neu."
+    if (error.status === 409)
+      return "So viele Zählerstände können nicht gespeichert werden."
+    if (error.status === 422)
+      return "Die Zählerstände passen nicht zu den schon gespeicherten. Bitte lade die Seite neu und prüfe sie."
+  }
+  return errorMessage(error)
 }
 
 // asks the MaStR for a solar unit; the API caches it for an hour
