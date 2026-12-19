@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/chrismich-k/ktest-app/compare/dagster-entsoe-v0.2.0...dagster-entsoe-v0.3.0) (2026-12-19)
+
+
+### Features
+
+* **dagster:** run all code location images as an unprivileged user ([#71](https://github.com/chrismich-k/ktest-app/issues/71)) ([a20255d](https://github.com/chrismich-k/ktest-app/commit/a20255dd8df67ae5e46bf649223f705c13dd85ae))
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-patch group in /dagster/entsoe with 7 updates ([#79](https://github.com/chrismich-k/ktest-app/issues/79)) ([954d222](https://github.com/chrismich-k/ktest-app/commit/954d22261148fc75df26ceba09bba5b290de60ed))
+
 ## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/dagster-entsoe-v0.1.1...dagster-entsoe-v0.2.0) (2026-12-11)
 
 

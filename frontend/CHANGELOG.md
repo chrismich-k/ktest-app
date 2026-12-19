@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/frontend-v0.1.0...frontend-v0.2.0) (2026-12-19)
+
+
+### Features
+
+* **frontend:** run the frontend image as an unprivileged user ([#84](https://github.com/chrismich-k/ktest-app/issues/84)) ([0c764ed](https://github.com/chrismich-k/ktest-app/commit/0c764edde3818d039f84aca83d41e6452608e517))
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-patch group in /frontend with 4 updates ([#88](https://github.com/chrismich-k/ktest-app/issues/88)) ([1565060](https://github.com/chrismich-k/ktest-app/commit/1565060f80df4c67f8165ac201b685e2672a01f2))
+* **deps:** bump the minor-patch group in /frontend with 8 updates ([#78](https://github.com/chrismich-k/ktest-app/issues/78)) ([be016c8](https://github.com/chrismich-k/ktest-app/commit/be016c8c450fcfe6da9c466c3308936f892957cf))
+
 ## 0.1.0 (2026-12-11)
 
 
