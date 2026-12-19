@@ -22,7 +22,8 @@ from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser, User
 from mein_sonnenstrom.api.db import DbSession
-from mein_sonnenstrom.api.models import PvArray, PvSystem
+from mein_sonnenstrom.api.mastr_units import NUMBER_PATTERN, MastrUnitOut
+from mein_sonnenstrom.api.models import MastrUnit, PvArray, PvSystem
 
 router = APIRouter(prefix="/pv-systems")
 
@@ -73,6 +74,10 @@ class ArrayIn(BaseModel):
         ]
         | None
     ) = None
+    # unit in the MaStR, must have been looked up before (mastr_units.py)
+    mastr_number: (
+        Annotated[str, StringConstraints(pattern=NUMBER_PATTERN)] | None
+    ) = None
 
 
 class SystemIn(BaseModel):
@@ -96,6 +101,7 @@ class ArrayOut(BaseModel):
     peak_power_kwp: float
     tilt_deg: float | None
     azimuth_deg: float | None
+    mastr_number: str | None
 
 
 class SystemOut(BaseModel):
@@ -107,6 +113,8 @@ class SystemOut(BaseModel):
     commissioned_on: date | None
     inverter_power_kw: float | None
     arrays: list[ArrayOut]
+    # for comparison only: the user's own data always counts
+    mastr_units: list[MastrUnitOut]
     created_at: datetime
     updated_at: datetime
 
@@ -136,7 +144,24 @@ def _get(session: Session, user: User, system_id: uuid.UUID) -> PvSystem:
     return system
 
 
-def _apply(system: PvSystem, data: SystemIn) -> None:
+def _mastr_units(session: Session, data: SystemIn) -> dict[str, MastrUnit]:
+    numbers = {a.mastr_number for a in data.arrays if a.mastr_number}
+    units = {
+        unit.mastr_number: unit
+        for unit in session.scalars(
+            select(MastrUnit).where(MastrUnit.mastr_number.in_(numbers))
+        )
+    }
+    if unknown := numbers - units.keys():
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"unknown MaStR units {sorted(unknown)}",
+        )
+    return units
+
+
+def _apply(session: Session, system: PvSystem, data: SystemIn) -> None:
+    units = _mastr_units(session, data)
     system.name = data.name
     system.postal_code = data.postal_code
     system.commissioned_on = data.commissioned_on
@@ -161,6 +186,9 @@ def _apply(system: PvSystem, data: SystemIn) -> None:
         array.peak_power_kwp = item.peak_power_kwp
         array.tilt_deg = item.tilt_deg
         array.azimuth_deg = item.azimuth_deg
+        array.mastr_unit = (
+            units[item.mastr_number] if item.mastr_number else None
+        )
         arrays.append(array)
     system.arrays = arrays
 
@@ -191,7 +219,7 @@ def create_system(
             f"at most {MAX_SYSTEMS} PV systems per user",
         )
     system = PvSystem(owner_sub=user.sub)
-    _apply(system, data)
+    _apply(session, system, data)
     session.add(system)
     session.commit()
     return system
@@ -205,7 +233,7 @@ def update_system(
     session: DbSession,
 ) -> PvSystem:
     system = _get(session, user, system_id)
-    _apply(system, data)
+    _apply(session, system, data)
     # set here, not with onupdate: also when only the arrays changed
     system.updated_at = func.now()
     session.commit()

@@ -68,6 +68,12 @@ class PvSystem(Base):
         lazy="selectin",
     )
 
+    @property
+    def mastr_units(self) -> list["MastrUnit"]:
+        """Units the arrays are linked to, in the order of the arrays."""
+        units = (array.mastr_unit for array in self.arrays)
+        return list(dict.fromkeys(unit for unit in units if unit))
+
 
 class PvArray(Base):
     """Modules of a PV system with the same tilt and azimuth."""
@@ -87,6 +93,10 @@ class PvArray(Base):
     pv_system_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("pv_system.id", ondelete="CASCADE"), index=True
     )
+    # unit in the MaStR these modules are registered with, if known
+    mastr_number: Mapped[str | None] = mapped_column(
+        ForeignKey("mastr_unit.mastr_number"), index=True
+    )
     # order in the owner's list
     position: Mapped[int]
     name: Mapped[str]
@@ -102,3 +112,33 @@ class PvArray(Base):
     azimuth_deg: Mapped[float | None] = mapped_column(
         Numeric(4, 1, asdecimal=False)
     )
+
+    mastr_unit: Mapped["MastrUnit | None"] = relationship(lazy="selectin")
+
+
+class MastrUnit(Base):
+    """Last known public data of a solar unit in the MaStR, not owned by
+    any user. Columns as in mastr.Unit."""
+
+    __tablename__ = "mastr_unit"
+
+    mastr_number: Mapped[str] = mapped_column(primary_key=True)
+    changed_on: Mapped[date | None]
+    operating_status: Mapped[str | None]
+    postal_code: Mapped[str | None]
+    commissioned_on: Mapped[date | None]
+    gross_power_kwp: Mapped[float] = mapped_column(
+        Numeric(12, 3, asdecimal=False)
+    )
+    net_power_kw: Mapped[float | None] = mapped_column(
+        Numeric(12, 3, asdecimal=False)
+    )
+    inverter_power_kw: Mapped[float | None] = mapped_column(
+        Numeric(12, 3, asdecimal=False)
+    )
+    module_count: Mapped[int | None]
+    main_direction: Mapped[str | None]
+    main_tilt: Mapped[str | None]
+    secondary_direction: Mapped[str | None]
+    secondary_tilt: Mapped[str | None]
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

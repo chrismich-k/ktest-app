@@ -24,7 +24,8 @@ app's own `Origin` (`MEIN_SONNENSTROM_API_ORIGIN`), see `csrf.py`.
 
 Postgres (CloudNativePG in the cluster) with SQLAlchemy: `pv_system` belongs
 to a user (`owner_sub`), `pv_array` holds its module areas, each with its own
-tilt and azimuth (0 = north, 90 = east, 180 = south).
+tilt and azimuth (0 = north, 90 = east, 180 = south). `mastr_unit` is the
+last known state of looked-up MaStR units; arrays can refer to one.
 
 Migrations (Alembic, `src/mein_sonnenstrom/api/migrations`) run as init
 container before the API starts:
@@ -36,11 +37,33 @@ uv run --env-file .env python -m mein_sonnenstrom.api.migrate
 After a change in `models.py` create one and review it:
 
 ```sh
-uv run --env-file .env alembic revision --autogenerate --rev-id 0002 -m "..."
+uv run --env-file .env alembic revision --autogenerate --rev-id 0003 -m "..."
 ```
 
 During a rollout the old version still runs on the new schema, so first only
 add columns, and drop old ones in a later release.
+
+## MaStR
+
+Users can look up their solar unit in the Marktstammdatenregister by its
+number (`SEE...`) and take over the data. `mastr.py` asks the MaStR's [web
+service](https://www.marktstammdatenregister.de/MaStRHilfe/subpages/webdienst.html)
+(SOAP, `GetEinheitSolar`), `mastr_units.py` serves and stores the result.
+
+- Access: a user of type "Webdienst-Benutzer" in the MaStR, with a key and
+  the role "Lesender Vertreter" of a market actor.
+- Privacy: for units of that market actor the key also sees non-public data
+  (e.g. the address). Only the fields of `mastr.Unit` are passed on; check
+  that a new field is public before adding it.
+- Limits: the MaStR allows 100,000 requests per day. The API asks at most 30
+  times per user and 1,000 times in total per hour and caches units for an
+  hour.
+- A rejected key stops all requests until the next start (log: "MaStR
+  rejects the key"), since the MaStR blocks an IP address after ten wrong
+  keys in a row.
+- What users entered always counts: data from the MaStR is only a suggestion
+  for the form and shown for comparison. It knows directions and tilts only
+  roughly (eight directions, ranges such as 21 to 40 degrees).
 
 ## Setup
 
@@ -72,6 +95,10 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET|POST /api/me/pv-systems`, `PUT|DELETE /api/me/pv-systems/{id}`: the
   user's PV systems with their arrays; somebody else's answer 404. `PUT`
   replaces the whole PV system: arrays missing in the list are deleted.
+
+- `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
+  MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
+  does not answer
 
 ## Checks
 

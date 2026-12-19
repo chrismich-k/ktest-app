@@ -1,8 +1,12 @@
 import { useState, type SubmitEvent } from "react"
-import { Plus, Trash2 } from "lucide-react"
+import { Plus, Trash2, Unlink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/pv-systems/field"
+import { MastrImport } from "@/components/pv-systems/mastr-import"
 import {
+  addUnit,
+  canLink,
+  linkUnit,
   newArray,
   toValues,
   validate,
@@ -10,8 +14,14 @@ import {
   type Errors,
   type SystemValues,
 } from "@/components/pv-systems/form-values"
-import { errorMessage, useSavePvSystem, type PvSystem } from "@/lib/api"
-import { directionName, parseNumber } from "@/lib/format"
+import {
+  errorMessage,
+  useSavePvSystem,
+  type MastrUnit,
+  type PvSystem,
+} from "@/lib/api"
+import { directionName, formatNumber, parseNumber } from "@/lib/format"
+import { describeArea } from "@/lib/mastr"
 
 const MAX_ARRAYS = 20 // as in the API
 
@@ -20,6 +30,19 @@ function azimuthHint(input: string) {
   return azimuth !== null && azimuth <= 360
     ? `entspricht etwa ${directionName(azimuth)}`
     : "90 = Ost, 180 = Süd, 270 = West"
+}
+
+// what the MaStR says about an array: only ranges, and one power for all
+// arrays of the unit
+function MastrNote({ unit }: { unit: MastrUnit }) {
+  return (
+    <p className="text-xs text-muted-foreground">
+      Laut MaStR ({unit.mastr_number}): {unit.areas.map(describeArea).join(" / ")};{" "}
+      {unit.areas.length > 1 && "zusammen "}
+      {formatNumber(unit.gross_power_kwp)} kWp. Das MaStR kennt Ausrichtung und
+      Neigung nur ungefähr, trage hier möglichst die genauen Werte ein.
+    </p>
+  )
 }
 
 // creates a PV system, or edits the given one
@@ -34,6 +57,7 @@ export function PvSystemForm({
   // errors show up after the first try to save and then follow the input
   const [submitted, setSubmitted] = useState(false)
   const save = useSavePvSystem(system?.id)
+  const [units, setUnits] = useState<MastrUnit[]>(system?.mastr_units ?? [])
 
   const result = validate(values)
   const errors: Errors = submitted && "errors" in result ? result.errors : {}
@@ -49,6 +73,17 @@ export function PvSystemForm({
       ),
     }))
 
+  function take(
+    unit: MastrUnit,
+    change: (values: SystemValues, unit: MastrUnit) => SystemValues,
+  ) {
+    setUnits((current) => [
+      ...current.filter((u) => u.mastr_number !== unit.mastr_number),
+      unit,
+    ])
+    setValues((current) => change(current, unit))
+  }
+
   function submit(event: SubmitEvent) {
     event.preventDefault()
     setSubmitted(true)
@@ -58,6 +93,12 @@ export function PvSystemForm({
 
   return (
     <form onSubmit={submit} noValidate className="space-y-6">
+      <MastrImport
+        usedNumbers={values.arrays.flatMap((array) => array.mastrNumber ?? [])}
+        canLink={values.arrays.some(canLink)}
+        onAdd={(unit) => take(unit, addUnit)}
+        onLink={(unit) => take(unit, linkUnit)}
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="Name der Anlage"
@@ -102,6 +143,7 @@ export function PvSystemForm({
         </div>
         {values.arrays.map((array, index) => {
           const error = (field: string) => errors[`arrays.${array.key}.${field}`]
+          const unit = units.find((u) => u.mastr_number === array.mastrNumber)
           return (
             <fieldset key={array.key} className="rounded-lg border p-3">
               <legend className="px-1 text-sm text-muted-foreground">
@@ -140,17 +182,35 @@ export function PvSystemForm({
                   onValue={(azimuth) => setArray(array.key, { azimuth })}
                 />
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="mt-3"
-                onClick={() =>
-                  set({ arrays: values.arrays.filter((a) => a.key !== array.key) })
-                }
-              >
-                <Trash2 aria-hidden="true" /> Teilfläche entfernen
-              </Button>
+              {unit && (
+                <div className="mt-3">
+                  <MastrNote unit={unit} />
+                </div>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() =>
+                    set({
+                      arrays: values.arrays.filter((a) => a.key !== array.key),
+                    })
+                  }
+                >
+                  <Trash2 aria-hidden="true" /> Teilfläche entfernen
+                </Button>
+                {array.mastrNumber && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setArray(array.key, { mastrNumber: null })}
+                  >
+                    <Unlink aria-hidden="true" /> MaStR-Verknüpfung lösen
+                  </Button>
+                )}
+              </div>
             </fieldset>
           )
         })}

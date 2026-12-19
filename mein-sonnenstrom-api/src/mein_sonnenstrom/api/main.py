@@ -7,7 +7,7 @@
 
 from fastapi import APIRouter, Depends, FastAPI
 
-from mein_sonnenstrom.api import pv_systems
+from mein_sonnenstrom.api import mastr_units, pv_systems
 from mein_sonnenstrom.api.auth import CurrentUser, User
 from mein_sonnenstrom.api.csrf import require_own_origin
 
@@ -35,5 +35,6 @@ def read_me(user: CurrentUser) -> User:
 
 
 me.include_router(pv_systems.router)
+me.include_router(mastr_units.router)
 api.include_router(me)
 app.include_router(api)

@@ -1,5 +1,6 @@
-import type { PvSystem, PvSystemInput } from "@/lib/api"
-import { parseNumber } from "@/lib/format"
+import type { MastrUnit, PvSystem, PvSystemInput } from "@/lib/api"
+import { directionName, parseNumber } from "@/lib/format"
+import { estimatedTilt } from "@/lib/mastr"
 
 // the form as typed; numbers are parsed on submit
 export type ArrayValues = {
@@ -9,6 +10,7 @@ export type ArrayValues = {
   peakPower: string
   tilt: string
   azimuth: string
+  mastrNumber: string | null
 }
 
 export type SystemValues = {
@@ -22,7 +24,7 @@ export type SystemValues = {
 // message per field: "name", "arrays.<key>.tilt", ...
 export type Errors = Record<string, string>
 
-const text = (value: number | null) =>
+export const text = (value: number | null) =>
   value === null ? "" : String(value).replace(".", ",")
 
 export const newArray = (name: string): ArrayValues => ({
@@ -31,6 +33,7 @@ export const newArray = (name: string): ArrayValues => ({
   peakPower: "",
   tilt: "",
   azimuth: "",
+  mastrNumber: null,
 })
 
 export const toValues = (system?: PvSystem): SystemValues => ({
@@ -45,7 +48,59 @@ export const toValues = (system?: PvSystem): SystemValues => ({
     peakPower: text(array.peak_power_kwp),
     tilt: text(array.tilt_deg),
     azimuth: text(array.azimuth_deg),
+    mastrNumber: array.mastr_number,
   })) ?? [newArray("Dach")],
+})
+
+const isBlank = (array: ArrayValues) =>
+  !array.id && !array.mastrNumber && !array.peakPower && !array.tilt && !array.azimuth
+
+export const canLink = (array: ArrayValues) =>
+  !array.mastrNumber && !isBlank(array)
+
+// empty fields of the PV system only: what the user typed stays
+const fillFrom = (values: SystemValues, unit: MastrUnit): SystemValues => ({
+  ...values,
+  postalCode: values.postalCode || (unit.postal_code ?? ""),
+  commissionedOn: values.commissionedOn || (unit.commissioned_on ?? ""),
+  inverterPower: values.inverterPower || text(unit.inverter_power_kw),
+})
+
+// the unit's areas as new arrays, instead of those still blank
+export function addUnit(values: SystemValues, unit: MastrUnit): SystemValues {
+  const [first, ...others] = unit.areas
+  return {
+    ...fillFrom(values, unit),
+    arrays: [
+      ...values.arrays.filter((array) => !isBlank(array)),
+      ...unit.areas.map((area) => ({
+        ...newArray(
+          others.length > 0 && area.azimuth_deg !== null
+            ? directionName(area.azimuth_deg)
+            : area === first
+              ? "Dach"
+              : "Weitere Fläche",
+        ),
+        // how the power is divided is not in the MaStR
+        peakPower: others.length > 0 ? "" : text(unit.gross_power_kwp),
+        tilt: text(estimatedTilt(area)),
+        azimuth: text(area.azimuth_deg),
+        mastrNumber: unit.mastr_number,
+      })),
+    ],
+  }
+}
+
+export const linkUnit = (
+  values: SystemValues,
+  unit: MastrUnit,
+): SystemValues => ({
+  ...fillFrom(values, unit),
+  arrays: values.arrays
+    .filter((array) => !isBlank(array))
+    .map((array) =>
+      canLink(array) ? { ...array, mastrNumber: unit.mastr_number } : array,
+    ),
 })
 
 // the API's limits (mein-sonnenstrom-api, pv_systems.py)
@@ -107,6 +162,7 @@ export function validate(
         peak_power_kwp: peakPower ?? 0,
         tilt_deg: number(`${field}.tilt`, array.tilt, 0, 90, "Grad"),
         azimuth_deg: number(`${field}.azimuth`, array.azimuth, 0, 360, "Grad"),
+        mastr_number: array.mastrNumber,
       }
     }),
   }
