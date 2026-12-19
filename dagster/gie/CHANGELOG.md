@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/chrismich-k/ktest-app/compare/dagster-gie-v0.2.0...dagster-gie-v0.3.0) (2026-12-19)
+
+
+### Features
+
+* **dagster:** run all code location images as an unprivileged user ([#71](https://github.com/chrismich-k/ktest-app/issues/71)) ([a20255d](https://github.com/chrismich-k/ktest-app/commit/a20255dd8df67ae5e46bf649223f705c13dd85ae))
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-patch group in /dagster/gie with 7 updates ([#82](https://github.com/chrismich-k/ktest-app/issues/82)) ([5d0e00c](https://github.com/chrismich-k/ktest-app/commit/5d0e00c23bac8a8f706f24216593325c5d33c4a0))
+
 ## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/dagster-gie-v0.1.1...dagster-gie-v0.2.0) (2026-12-11)
 
 

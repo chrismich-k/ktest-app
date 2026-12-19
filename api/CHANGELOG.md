@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.2](https://github.com/chrismich-k/ktest-app/compare/api-v0.1.1...api-v0.1.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-patch group across 1 directory with 4 updates ([#72](https://github.com/chrismich-k/ktest-app/issues/72)) ([6b25db4](https://github.com/chrismich-k/ktest-app/commit/6b25db4e466bb2896a5cb86f6ae3caca18472119))
+* **deps:** update uvicorn[standard] requirement in /api ([#73](https://github.com/chrismich-k/ktest-app/issues/73)) ([306c18b](https://github.com/chrismich-k/ktest-app/commit/306c18bd7004733407a42b91912368571e0e612c))
+
 ## [0.1.1](https://github.com/chrismich-k/ktest-app/compare/api-v0.1.0...api-v0.1.1) (2026-12-11)
 
 
