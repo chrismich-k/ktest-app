@@ -20,6 +20,29 @@ export type PvArray = {
   peak_power_kwp: number
   tilt_deg: number | null // 0 = horizontal, 90 = vertical
   azimuth_deg: number | null // 0 = north, 90 = east, 180 = south
+  mastr_number: string | null // unit in the MaStR the modules belong to
+}
+
+// modules with the same direction, as far as the MaStR knows it
+export type MastrArea = {
+  azimuth_deg: number | null
+  tilt_min_deg: number | null
+  tilt_max_deg: number | null
+}
+
+// public data of a solar unit in the Marktstammdatenregister (MaStR)
+export type MastrUnit = {
+  mastr_number: string
+  changed_on: string | null
+  operating_status: string | null
+  postal_code: string | null
+  commissioned_on: string | null
+  gross_power_kwp: number
+  net_power_kw: number | null
+  inverter_power_kw: number | null
+  module_count: number | null
+  areas: MastrArea[] // at least one
+  fetched_at: string
 }
 
 export type PvSystem = {
@@ -29,6 +52,7 @@ export type PvSystem = {
   commissioned_on: string | null // yyyy-mm-dd
   inverter_power_kw: number | null
   arrays: PvArray[]
+  mastr_units: MastrUnit[] // those the arrays are linked to
   gross_power_kwp: number // all modules
   net_power_kw: number | null // the smaller of modules and inverters
 }
@@ -117,6 +141,28 @@ export function useDeletePvSystem(id: string) {
     mutationFn: () => request<void>(`${pvSystems}/${id}`, "DELETE"),
     ...useRefreshPvSystems(),
   })
+}
+
+// asks the MaStR for a solar unit; the API caches it for an hour
+export function useLookUpMastrUnit() {
+  return useMutation({
+    mutationFn: (number: string) =>
+      request<MastrUnit>(`/api/me/mastr-units/${encodeURIComponent(number)}`),
+    // PV systems linked to this unit show its data, too
+    ...useRefreshPvSystems(),
+  })
+}
+
+export function mastrErrorMessage(error: Error) {
+  if (error instanceof ApiError) {
+    if (error.status === 404)
+      return "Zu dieser Nummer gibt es keine öffentlich sichtbare Solaranlage."
+    if (error.status === 429)
+      return "Das waren zu viele Abfragen. Bitte versuche es in einer Stunde noch einmal."
+    if (error.status === 503)
+      return "Das Marktstammdatenregister ist gerade nicht erreichbar. Du kannst die Daten auch von Hand eintragen."
+  }
+  return errorMessage(error)
 }
 
 // full page navigations, not fetches: they redirect to Keycloak and back.

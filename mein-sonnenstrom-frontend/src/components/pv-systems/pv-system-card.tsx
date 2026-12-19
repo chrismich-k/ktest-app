@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Pencil, Trash2 } from "lucide-react"
+import { Pencil, RefreshCw, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -10,8 +10,76 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { PvSystemForm } from "@/components/pv-systems/pv-system-form"
-import { errorMessage, useDeletePvSystem, type PvSystem } from "@/lib/api"
+import {
+  errorMessage,
+  mastrErrorMessage,
+  useDeletePvSystem,
+  useLookUpMastrUnit,
+  type MastrUnit,
+  type PvSystem,
+} from "@/lib/api"
 import { directionName, formatDate, formatNumber } from "@/lib/format"
+import { differences, unusualStatus } from "@/lib/mastr"
+
+function MastrUnitLine({ unit }: { unit: MastrUnit }) {
+  const lookUp = useLookUpMastrUnit()
+  const status = unusualStatus(unit)
+  return (
+    <li>
+      <div className="flex flex-wrap items-center gap-x-3">
+        <span>{unit.mastr_number}</span>
+        {status && <span>{status}</span>}
+        <span className="text-muted-foreground">
+          abgerufen am {new Date(unit.fetched_at).toLocaleDateString("de-DE")}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={lookUp.isPending}
+          onClick={() => lookUp.mutate(unit.mastr_number)}
+        >
+          <RefreshCw aria-hidden="true" />
+          {lookUp.isPending ? "Fragt ab …" : "Aktualisieren"}
+        </Button>
+      </div>
+      {lookUp.isError && (
+        <p role="alert" className="text-destructive">
+          {mastrErrorMessage(lookUp.error)}
+        </p>
+      )}
+    </li>
+  )
+}
+
+function MastrComparison({ system }: { system: PvSystem }) {
+  const found = differences(system)
+  return (
+    <section className="space-y-2 border-t pt-4">
+      <h3 className="font-medium">Marktstammdatenregister</h3>
+      <ul>
+        {system.mastr_units.map((unit) => (
+          <MastrUnitLine key={unit.mastr_number} unit={unit} />
+        ))}
+      </ul>
+      {found.length === 0 ? (
+        <p className="text-muted-foreground">
+          Deine Angaben passen zu den registrierten Daten.
+        </p>
+      ) : (
+        <>
+          <p>Abweichungen (es gelten deine Angaben):</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {found.map((difference) => (
+              <li key={difference} className="break-words">
+                {difference}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  )
+}
 
 function Summary({ system }: { system: PvSystem }) {
   const facts = [
@@ -56,6 +124,7 @@ function Summary({ system }: { system: PvSystem }) {
           </li>
         ))}
       </ul>
+      {system.mastr_units.length > 0 && <MastrComparison system={system} />}
     </div>
   )
 }
