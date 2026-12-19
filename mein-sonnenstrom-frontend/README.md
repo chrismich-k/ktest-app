@@ -4,7 +4,9 @@ React SPA of meinSonnenstrom (Vite, TanStack Router and Query, Tailwind,
 shadcn/ui), set up like `../frontend`. Users log in to maintain the data of
 their PV systems (`src/components/pv-systems/`, page "Meine Anlage") and
 can take over data from the Marktstammdatenregister, which is then compared
-with their own (`src/lib/mastr.ts`).
+with their own (`src/lib/mastr.ts`). They can also enter or import the states
+of their production and feed-in meters (`src/lib/meter-readings.ts`), from
+which the page calculates production and self-consumption.
 
 ## Login
 

@@ -133,12 +133,13 @@ class SystemOut(BaseModel):
         return min(self.gross_power_kwp, self.inverter_power_kw)
 
 
-def _get(session: Session, user: User, system_id: uuid.UUID) -> PvSystem:
-    system = session.scalar(
-        select(PvSystem).where(
-            PvSystem.id == system_id, PvSystem.owner_sub == user.sub
-        )
+def get_system(
+    session: Session, user: User, system_id: uuid.UUID, *, lock: bool = False
+) -> PvSystem:
+    query = select(PvSystem).where(
+        PvSystem.id == system_id, PvSystem.owner_sub == user.sub
     )
+    system = session.scalar(query.with_for_update() if lock else query)
     if system is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "PV system not found")
     return system
@@ -232,7 +233,7 @@ def update_system(
     user: CurrentUser,
     session: DbSession,
 ) -> PvSystem:
-    system = _get(session, user, system_id)
+    system = get_system(session, user, system_id)
     _apply(session, system, data)
     # set here, not with onupdate: also when only the arrays changed
     system.updated_at = func.now()
@@ -244,5 +245,5 @@ def update_system(
 def delete_system(
     system_id: uuid.UUID, user: CurrentUser, session: DbSession
 ) -> None:
-    session.delete(_get(session, user, system_id))
+    session.delete(get_system(session, user, system_id))
     session.commit()

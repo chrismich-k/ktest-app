@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { MeterReadings } from "@/components/pv-systems/meter-readings"
 import { PvSystemForm } from "@/components/pv-systems/pv-system-form"
 import {
   errorMessage,
@@ -152,7 +153,10 @@ export function PvSystemCard({ system }: { system: PvSystem }) {
         {mode === "edit" ? (
           <PvSystemForm system={system} onDone={view} />
         ) : (
-          <Summary system={system} />
+          <div className="space-y-4">
+            <Summary system={system} />
+            <MeterReadings system={system} />
+          </div>
         )}
       </CardContent>
       {mode === "view" && (
