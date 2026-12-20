@@ -78,6 +78,22 @@ fit the metered energy to one source do not fit another, so never mix them.
 - Privacy: Open-Meteo only gets the rounded coordinates. Locations without a
   PV system are deleted with their weather, and logs only contain their IDs.
 
+## Expected energy
+
+`pv_model.py` calculates the energy of a PV system from the weather,
+`calibration.py` fits two parameters of it to the readings of the production
+meter: a factor for all constant losses, and the elevation of the sun below
+which obstacles keep off the direct light. Both are calculated on request
+(less than a second for several years) and not stored.
+
+- The forecast uses parameters fitted to the `day_ahead` series, the
+  comparison with past readings those fitted to `satellite`.
+- Without enough readings typical values count, and the result is marked as
+  an estimate (`is_calibrated`).
+- `typical_error` is honest: each period is predicted by a fit without it.
+- Periods far off (snow, outages, misread meters) have little influence on
+  the fit and are marked as unusual.
+
 ## MaStR
 
 Users can look up their solar unit in the Marktstammdatenregister by its
@@ -138,8 +154,10 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   run backwards or a time has two values); readings already stored are
   skipped, so a file can be imported again. Times without an offset are
   German local time.
-- `GET /api/me/pv-systems/{id}/forecast`: radiation and temperature of the
-  next days
+- `GET /api/me/pv-systems/{id}/forecast`: radiation, temperature and
+  expected energy of the next days
+- `GET /api/me/pv-systems/{id}/comparison`: metered and computed energy
+  between the readings of the production meter
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
   does not answer

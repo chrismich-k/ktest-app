@@ -93,6 +93,24 @@ export type Forecast = {
     irradiation_kwh_m2: number // on a horizontal square metre
     temperature_min: number
     temperature_max: number
+    energy_kwh: number | null // expected; null without arrays
+  }[]
+  is_calibrated: boolean // false: typical values, no meter readings
+  typical_error: number | null // share, for periods of up to five weeks
+}
+
+// metered and computed energy between readings of the production meter
+export type Comparison = {
+  is_calibrated: boolean
+  factor: number // share of the rated power that arrives at the meter
+  shading_deg: number // below this elevation of the sun obstacles shade
+  typical_error: number | null
+  periods: {
+    start: string
+    end: string
+    metered_kwh: number
+    computed_kwh: number
+    is_unusual: boolean
   }[]
 }
 
@@ -169,7 +187,12 @@ export function usePvSystems() {
 function useRefreshPvSystems() {
   const queryClient = useQueryClient()
   return {
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["pv-systems"] }),
+    onSuccess: () => {
+      // the expected energy depends on the modules
+      void queryClient.invalidateQueries({ queryKey: ["forecast"] })
+      void queryClient.invalidateQueries({ queryKey: ["comparison"] })
+      return queryClient.invalidateQueries({ queryKey: ["pv-systems"] })
+    },
   }
 }
 
@@ -211,6 +234,14 @@ export function useForecast({ id, location }: PvSystem) {
   })
 }
 
+// null as long as there is nothing to compare
+export function useComparison({ id, location }: PvSystem) {
+  return useQuery({
+    queryKey: ["comparison", id, location?.latitude, location?.longitude],
+    queryFn: () => request<Comparison | null>(`${pvSystems}/${id}/comparison`),
+  })
+}
+
 const meterReadings = (systemId: string) =>
   `${pvSystems}/${systemId}/meter-readings`
 
@@ -225,8 +256,14 @@ export function useMeterReadings(systemId: string) {
 function useRefreshMeterReadings(systemId: string) {
   const queryClient = useQueryClient()
   return {
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["meter-readings", systemId] }),
+    onSuccess: () => {
+      // both are calibrated with the readings
+      void queryClient.invalidateQueries({ queryKey: ["forecast", systemId] })
+      void queryClient.invalidateQueries({ queryKey: ["comparison", systemId] })
+      return queryClient.invalidateQueries({
+        queryKey: ["meter-readings", systemId],
+      })
+    },
   }
 }
 

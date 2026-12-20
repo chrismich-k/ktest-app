@@ -1,4 +1,9 @@
-import { errorMessage, useForecast, type PvSystem } from "@/lib/api"
+import {
+  errorMessage,
+  useForecast,
+  type Forecast,
+  type PvSystem,
+} from "@/lib/api"
 import { formatNumber } from "@/lib/format"
 
 const weekday = new Intl.DateTimeFormat("de-DE", {
@@ -10,13 +15,58 @@ const weekday = new Intl.DateTimeFormat("de-DE", {
 
 // as much as the clearest summer days bring: the bars show the season, too
 const MAX_IRRADIATION = 8.5 // kWh per square metre and day
+const MAX_YIELD = 6.5 // kWh per kWp and day
+
+// the sun if nothing is known about the modules
+const amount = (day: Forecast["days"][number]) =>
+  day.energy_kwh === null
+    ? `${formatNumber(Math.round(day.irradiation_kwh_m2 * 10) / 10)} kWh/m²`
+    : `${formatNumber(day.energy_kwh)} kWh`
+
+function Reliability({
+  system,
+  forecast,
+}: {
+  system: PvSystem
+  forecast: Forecast
+}) {
+  if (system.arrays.length === 0)
+    return (
+      <p>Trage deine Module ein, dann siehst du den erwarteten Ertrag.</p>
+    )
+  const isIncomplete = system.arrays.some(
+    (array) => array.tilt_deg === null || array.azimuth_deg === null,
+  )
+  return (
+    <>
+      <p>
+        {forecast.is_calibrated
+          ? "Abgeglichen mit deinen Zählerständen."
+          : "Geschätzt mit typischen Werten. Mit Zählerständen deiner Erzeugung über mindestens einen Monat passt sich die Vorhersage an deine Anlage an."}
+        {forecast.is_calibrated &&
+          forecast.typical_error !== null &&
+          ` In Zeiträumen bis fünf Wochen lag sie bisher im Mittel etwa ${Math.round(forecast.typical_error * 100)} % daneben, einzelne Tage können stärker abweichen.`}
+      </p>
+      {isIncomplete && (
+        <p>
+          Neigung oder Ausrichtung fehlt. Gerechnet wird dort mit 30° Neigung
+          und Süden.
+        </p>
+      )}
+    </>
+  )
+}
 
 export function ForecastSection({ system }: { system: PvSystem }) {
   const { data: forecast, isPending, error } = useForecast(system)
 
   return (
     <section className="space-y-2 border-t pt-4">
-      <h3 className="font-medium">Sonne in den nächsten Tagen</h3>
+      <h3 className="font-medium">
+        {system.arrays.length > 0
+          ? "Erwarteter Ertrag in den nächsten Tagen"
+          : "Sonne in den nächsten Tagen"}
+      </h3>
       {isPending && <p className="text-muted-foreground">Lade …</p>}
       {!forecast && error && (
         <p className="text-destructive">{errorMessage(error)}</p>
@@ -34,7 +84,7 @@ export function ForecastSection({ system }: { system: PvSystem }) {
               <tr>
                 <th scope="col">Tag</th>
                 <th scope="col">Anteil eines klaren Sommertags</th>
-                <th scope="col">Einstrahlung</th>
+                <th scope="col">Menge</th>
                 <th scope="col">Temperatur</th>
               </tr>
             </thead>
@@ -42,7 +92,12 @@ export function ForecastSection({ system }: { system: PvSystem }) {
               {forecast.days.map((day) => {
                 const share = Math.min(
                   100,
-                  Math.round((day.irradiation_kwh_m2 / MAX_IRRADIATION) * 100),
+                  Math.round(
+                    100 *
+                      (day.energy_kwh === null
+                        ? day.irradiation_kwh_m2 / MAX_IRRADIATION
+                        : day.energy_kwh / (MAX_YIELD * system.gross_power_kwp)),
+                  ),
                 )
                 return (
                   <tr key={day.day}>
@@ -58,10 +113,7 @@ export function ForecastSection({ system }: { system: PvSystem }) {
                       </div>
                     </td>
                     <td className="w-px py-1 pl-3 text-right whitespace-nowrap tabular-nums">
-                      {formatNumber(
-                        Math.round(day.irradiation_kwh_m2 * 10) / 10,
-                      )}{" "}
-                      kWh/m²
+                      {amount(day)}
                     </td>
                     <td className="w-px py-1 pl-3 text-right whitespace-nowrap text-muted-foreground tabular-nums">
                       {/* + 0: no "-0" */}
@@ -73,9 +125,9 @@ export function ForecastSection({ system }: { system: PvSystem }) {
               })}
             </tbody>
           </table>
+          <Reliability system={system} forecast={forecast} />
           <p className="text-xs text-muted-foreground">
-            Einstrahlung auf eine waagerechte Fläche; ein klarer Sommertag
-            bringt etwa {formatNumber(MAX_IRRADIATION)} kWh/m². Wetterdaten:{" "}
+            Ein voller Balken entspricht einem klaren Sommertag. Wetterdaten:{" "}
             <a
               href="https://open-meteo.com/"
               target="_blank"
