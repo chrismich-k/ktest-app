@@ -86,6 +86,16 @@ export type PvSystemInput = Pick<
   | "inverter_power_kw"
 > & { arrays: (Omit<PvArray, "id"> & { id?: string })[] }
 
+export type Forecast = {
+  updated_at: string | null // null: not loaded yet
+  days: {
+    day: string // yyyy-mm-dd
+    irradiation_kwh_m2: number // on a horizontal square metre
+    temperature_min: number
+    temperature_max: number
+  }[]
+}
+
 // production: everything the PV system produced; feed_in: the part of it
 // that went into the grid
 export type Meter = "production" | "feed_in"
@@ -189,6 +199,15 @@ export function useMunicipalities(postalCode: string) {
       request<Municipality[]>(`/api/postal-codes/${postalCode}/municipalities`),
     enabled: /^[0-9]{5}$/.test(postalCode),
     staleTime: Infinity,
+  })
+}
+
+// the location is part of the key: after a change the old weather is wrong
+export function useForecast({ id, location }: PvSystem) {
+  return useQuery({
+    queryKey: ["forecast", id, location?.latitude, location?.longitude],
+    queryFn: () => request<Forecast>(`${pvSystems}/${id}/forecast`),
+    enabled: location !== null,
   })
 }
 

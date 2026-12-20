@@ -39,7 +39,7 @@ uv run --env-file .env python -m mein_sonnenstrom.api.migrate
 After a change in `models.py` create one and review it:
 
 ```sh
-uv run --env-file .env alembic revision --autogenerate --rev-id 0005 -m "..."
+uv run --env-file .env alembic revision --autogenerate --rev-id 0006 -m "..."
 ```
 
 During a rollout the old version still runs on the new schema, so first only
@@ -52,6 +52,31 @@ the middle of the part of the postcode area that lies in the chosen
 municipality (`data/postal_code_areas.csv`, see the README there for source
 and license). Coordinates are only kept with two decimals (about 1 km), since
 an exact position would be the owner's home address.
+
+## Weather
+
+`update_weather.py` loads hourly radiation, temperature and wind from
+[Open-Meteo](https://open-meteo.com) for every location of a PV system; in
+the cluster a CronJob runs it every three hours:
+
+```sh
+uv run --env-file .env python -m mein_sonnenstrom.api.update_weather
+```
+
+| `source` | Content | Range |
+| --- | --- | --- |
+| `forecast` | newest forecast (DWD ICON) | next days |
+| `day_ahead` | what DWD ICON forecast a day ahead | since 2024 |
+| `satellite` | radiation from satellite images (CM SAF SARAH-3), air from ECMWF | up to 10 years |
+
+The two historical series start with the first reading of a production meter
+at the location; without readings only the forecast is loaded. Factors that
+fit the metered energy to one source do not fit another, so never mix them.
+
+- License: CC BY 4.0, to be named where the data is shown. The free API is
+  only for non-commercial use and limited to 10,000 calls per day.
+- Privacy: Open-Meteo only gets the rounded coordinates. Locations without a
+  PV system are deleted with their weather, and logs only contain their IDs.
 
 ## MaStR
 
@@ -113,6 +138,8 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   run backwards or a time has two values); readings already stored are
   skipped, so a file can be imported again. Times without an offset are
   German local time.
+- `GET /api/me/pv-systems/{id}/forecast`: radiation and temperature of the
+  next days
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
   does not answer
