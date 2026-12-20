@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { ForecastSection } from "@/components/pv-systems/forecast-section"
 import { MeterReadings } from "@/components/pv-systems/meter-readings"
 import { PvSystemForm } from "@/components/pv-systems/pv-system-form"
 import {
@@ -187,6 +188,7 @@ export function PvSystemCard({ system }: { system: PvSystem }) {
         ) : (
           <div className="space-y-4">
             <Summary system={system} />
+            {system.location && <ForecastSection system={system} />}
             <MeterReadings system={system} />
           </div>
         )}

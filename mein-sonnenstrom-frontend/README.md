@@ -12,6 +12,9 @@ The location of a PV system follows from its postcode and, if that covers
 several, the municipality; own coordinates are rounded to about 1 km before
 they are sent (`parseCoordinates` in `src/lib/format.ts`).
 
+The weather forecast comes from Open-Meteo by way of the API; its license (CC
+BY 4.0) requires the note below it.
+
 ## Login
 
 The login belongs to the app's oauth2-proxy on the same host, not to this

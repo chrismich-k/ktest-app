@@ -5,9 +5,11 @@ from datetime import date, datetime
 from enum import StrEnum
 
 from sqlalchemy import (
+    REAL,
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Identity,
     MetaData,
     Numeric,
     UniqueConstraint,
@@ -201,3 +203,54 @@ class MeterReading(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class WeatherLocation(Base):
+    """Where weather is needed: the location of at least one PV system
+    (see update_weather.py), without saying whose."""
+
+    __tablename__ = "weather_location"
+    __table_args__ = (UniqueConstraint("latitude", "longitude"),)
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    latitude: Mapped[float] = mapped_column(Numeric(4, 2, asdecimal=False))
+    longitude: Mapped[float] = mapped_column(Numeric(4, 2, asdecimal=False))
+    forecast_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+
+class WeatherSeries(Base):
+    """Which days (UTC) of a historical source are loaded."""
+
+    __tablename__ = "weather_series"
+
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("weather_location.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # an open_meteo.Source
+    source: Mapped[str] = mapped_column(primary_key=True)
+    first_day: Mapped[date]
+    last_day: Mapped[date]
+
+
+class WeatherHour(Base):
+    """Columns as in open_meteo.Hour."""
+
+    __tablename__ = "weather_hour"
+
+    location_id: Mapped[int] = mapped_column(
+        ForeignKey("weather_location.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # an open_meteo.Source
+    source: Mapped[str] = mapped_column(primary_key=True)
+    ends_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), primary_key=True
+    )
+    global_horizontal: Mapped[float] = mapped_column(REAL)
+    direct_normal: Mapped[float] = mapped_column(REAL)
+    diffuse_horizontal: Mapped[float] = mapped_column(REAL)
+    temperature: Mapped[float] = mapped_column(REAL)
+    wind_speed: Mapped[float] = mapped_column(REAL)
