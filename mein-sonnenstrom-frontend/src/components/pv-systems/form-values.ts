@@ -1,5 +1,5 @@
 import type { MastrUnit, PvSystem, PvSystemInput } from "@/lib/api"
-import { directionName, parseNumber } from "@/lib/format"
+import { directionName, formatCoordinates, parseCoordinates, parseNumber } from "@/lib/format"
 import { estimatedTilt } from "@/lib/mastr"
 
 // the form as typed; numbers are parsed on submit
@@ -16,6 +16,8 @@ export type ArrayValues = {
 export type SystemValues = {
   name: string
   postalCode: string
+  municipalityKey: string // "" if not chosen
+  coordinates: string
   commissionedOn: string
   inverterPower: string
   arrays: ArrayValues[]
@@ -39,6 +41,11 @@ export const newArray = (name: string): ArrayValues => ({
 export const toValues = (system?: PvSystem): SystemValues => ({
   name: system?.name ?? "",
   postalCode: system?.postal_code ?? "",
+  municipalityKey: system?.municipality_key ?? "",
+  coordinates:
+    system?.latitude != null && system.longitude != null
+      ? formatCoordinates(system.latitude, system.longitude)
+      : "",
   commissionedOn: system?.commissioned_on ?? "",
   inverterPower: text(system?.inverter_power_kw ?? null),
   arrays: system?.arrays.map((array) => ({
@@ -134,9 +141,26 @@ export function validate(
   if (postalCode !== "" && !/^[0-9]{5}$/.test(postalCode))
     errors.postalCode = "Die Postleitzahl hat fünf Ziffern."
 
+  const coordinates = parseCoordinates(values.coordinates)
+  if (values.coordinates.trim() !== "") {
+    if (coordinates === null)
+      errors.coordinates = "Bitte gib Breite und Länge ein, z. B. 50,94 / 6,96."
+    else if (
+      coordinates.latitude < 47.2 ||
+      coordinates.latitude > 55.1 ||
+      coordinates.longitude < 5.8 ||
+      coordinates.longitude > 15.1
+    )
+      errors.coordinates =
+        "Der Ort liegt nicht in Deutschland. Die Breite steht zuerst."
+  }
+
   const input: PvSystemInput = {
     name: name("name", values.name),
     postal_code: postalCode || null,
+    municipality_key: values.municipalityKey || null,
+    latitude: coordinates?.latitude ?? null,
+    longitude: coordinates?.longitude ?? null,
     commissioned_on: values.commissionedOn || null,
     inverter_power_kw: number(
       "inverterPower",

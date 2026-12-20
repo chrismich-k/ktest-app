@@ -28,3 +28,27 @@ export function parseNumber(input: string): number | null {
     return null
   return Number(text.replace(",", "."))
 }
+
+const coordinate = new Intl.NumberFormat("de-DE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+})
+
+export const formatCoordinates = (latitude: number, longitude: number) =>
+  `${coordinate.format(latitude)} / ${coordinate.format(longitude)}`
+
+// "50.9412, 6.9583" as copied from a map, or "50,94 / 6,96". Rounded to two
+// decimals (about 1 km) right here: an exact position never leaves the
+// browser. Null if these are not two decimal numbers.
+export function parseCoordinates(
+  input: string,
+): { latitude: number; longitude: number } | null {
+  const match = /^(\d+[.,]\d+)[\s,;/]+(\d+[.,]\d+)$/.exec(
+    input.replace(/[°NEO]/gi, " ").trim(),
+  )
+  if (!match) return null
+  const [latitude, longitude] = match
+    .slice(1)
+    .map((text) => Math.round(Number(text.replace(",", ".")) * 100) / 100)
+  return { latitude, longitude }
+}

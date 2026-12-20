@@ -6,7 +6,7 @@ reported as not found (404), never as forbidden.
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Self
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import (
@@ -16,12 +16,20 @@ from pydantic import (
     Field,
     StringConstraints,
     computed_field,
+    model_validator,
 )
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser, User
 from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.locations import (
+    DIGITS,
+    LATITUDES,
+    LONGITUDES,
+    Location,
+    areas_of,
+)
 from mein_sonnenstrom.api.mastr_units import NUMBER_PATTERN, MastrUnitOut
 from mein_sonnenstrom.api.models import MastrUnit, PvArray, PvSystem
 
@@ -85,12 +93,40 @@ class SystemIn(BaseModel):
     postal_code: (
         Annotated[str, StringConstraints(pattern=r"^[0-9]{5}$")] | None
     ) = None
+    # one of the postcode's municipalities (locations.py)
+    municipality_key: str | None = None
+    # both or none; without them the postcode's area counts
+    latitude: (
+        Annotated[
+            float, Field(ge=LATITUDES[0], le=LATITUDES[1]), _round(DIGITS)
+        ]
+        | None
+    ) = None
+    longitude: (
+        Annotated[
+            float, Field(ge=LONGITUDES[0], le=LONGITUDES[1]), _round(DIGITS)
+        ]
+        | None
+    ) = None
     commissioned_on: Annotated[date, AfterValidator(_not_in_future)] | None = (
         None
     )
     inverter_power_kw: Power | None = None
     # the complete list: existing arrays missing here are deleted
     arrays: Annotated[list[ArrayIn], Field(max_length=MAX_ARRAYS)]
+
+    @model_validator(mode="after")
+    def _check_location(self) -> Self:
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude belong together")
+        # dropped, not rejected: a stored key can vanish with a new version of
+        # the data, and the PV system must stay editable
+        if not any(
+            area.municipality_key == self.municipality_key
+            for area in areas_of(self.postal_code or "")
+        ):
+            self.municipality_key = None
+        return self
 
 
 class ArrayOut(BaseModel):
@@ -110,6 +146,11 @@ class SystemOut(BaseModel):
     id: uuid.UUID
     name: str
     postal_code: str | None
+    municipality_key: str | None
+    latitude: float | None
+    longitude: float | None
+    # what follows from the fields above
+    location: Location | None
     commissioned_on: date | None
     inverter_power_kw: float | None
     arrays: list[ArrayOut]
@@ -165,6 +206,9 @@ def _apply(session: Session, system: PvSystem, data: SystemIn) -> None:
     units = _mastr_units(session, data)
     system.name = data.name
     system.postal_code = data.postal_code
+    system.municipality_key = data.municipality_key
+    system.latitude = data.latitude
+    system.longitude = data.longitude
     system.commissioned_on = data.commissioned_on
     system.inverter_power_kw = data.inverter_power_kw
 

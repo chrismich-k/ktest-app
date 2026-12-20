@@ -39,11 +39,19 @@ uv run --env-file .env python -m mein_sonnenstrom.api.migrate
 After a change in `models.py` create one and review it:
 
 ```sh
-uv run --env-file .env alembic revision --autogenerate --rev-id 0004 -m "..."
+uv run --env-file .env alembic revision --autogenerate --rev-id 0005 -m "..."
 ```
 
 During a rollout the old version still runs on the new schema, so first only
 add columns, and drop old ones in a later release.
+
+## Location
+
+The weather needs coordinates. `locations.py` takes the owner's own ones, or
+the middle of the part of the postcode area that lies in the chosen
+municipality (`data/postal_code_areas.csv`, see the README there for source
+and license). Coordinates are only kept with two decimals (about 1 km), since
+an exact position would be the owner's home address.
 
 ## MaStR
 
@@ -92,6 +100,8 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 ## Endpoints
 
 - `GET /api/health`: liveness
+- `GET /api/postal-codes/{postal_code}/municipalities`: municipalities in a
+  postcode area, largest part first; empty if the postcode has no area
 - `GET /api/me`: the logged-in user (`sub`, `username`, `email`, `name`);
   401 when not logged in
 - `GET|POST /api/me/pv-systems`, `PUT|DELETE /api/me/pv-systems/{id}`: the

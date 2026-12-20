@@ -45,10 +45,27 @@ export type MastrUnit = {
   fetched_at: string
 }
 
+// rounded to two decimals (about 1 km)
+export type Location = {
+  latitude: number
+  longitude: number
+  municipality: string | null // null: the owner's own coordinates
+  is_assumed: boolean // the municipality still has to be chosen
+}
+
+export type Municipality = {
+  municipality_key: string
+  municipality: string
+}
+
 export type PvSystem = {
   id: string
   name: string
   postal_code: string | null
+  municipality_key: string | null
+  latitude: number | null // only if entered by the owner
+  longitude: number | null
+  location: Location | null // what follows from the fields above
   commissioned_on: string | null // yyyy-mm-dd
   inverter_power_kw: number | null
   arrays: PvArray[]
@@ -60,7 +77,13 @@ export type PvSystem = {
 // arrays without an ID are added, existing ones missing here are deleted
 export type PvSystemInput = Pick<
   PvSystem,
-  "name" | "postal_code" | "commissioned_on" | "inverter_power_kw"
+  | "name"
+  | "postal_code"
+  | "municipality_key"
+  | "latitude"
+  | "longitude"
+  | "commissioned_on"
+  | "inverter_power_kw"
 > & { arrays: (Omit<PvArray, "id"> & { id?: string })[] }
 
 // production: everything the PV system produced; feed_in: the part of it
@@ -155,6 +178,17 @@ export function useDeletePvSystem(id: string) {
   return useMutation({
     mutationFn: () => request<void>(`${pvSystems}/${id}`, "DELETE"),
     ...useRefreshPvSystems(),
+  })
+}
+
+// those a postcode area covers, largest part first
+export function useMunicipalities(postalCode: string) {
+  return useQuery({
+    queryKey: ["municipalities", postalCode],
+    queryFn: () =>
+      request<Municipality[]>(`/api/postal-codes/${postalCode}/municipalities`),
+    enabled: /^[0-9]{5}$/.test(postalCode),
+    staleTime: Infinity,
   })
 }
 

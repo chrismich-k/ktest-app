@@ -19,7 +19,12 @@ import {
   type MastrUnit,
   type PvSystem,
 } from "@/lib/api"
-import { directionName, formatDate, formatNumber } from "@/lib/format"
+import {
+  directionName,
+  formatCoordinates,
+  formatDate,
+  formatNumber,
+} from "@/lib/format"
 import { differences, unusualStatus } from "@/lib/mastr"
 
 function MastrUnitLine({ unit }: { unit: MastrUnit }) {
@@ -82,6 +87,32 @@ function MastrComparison({ system }: { system: PvSystem }) {
   )
 }
 
+function LocationLine({ system }: { system: PvSystem }) {
+  const { location } = system
+  if (!location)
+    return (
+      <p>
+        Standort unbekannt. Für das Wetter braucht deine Anlage eine
+        Postleitzahl oder Koordinaten.
+      </p>
+    )
+  return (
+    <div>
+      <p className="break-words">
+        <span className="text-muted-foreground">Standort für das Wetter: </span>
+        {location.municipality ?? "eigene Koordinaten"} (
+        {formatCoordinates(location.latitude, location.longitude)})
+      </p>
+      {location.is_assumed && (
+        <p>
+          Zu deiner Postleitzahl gehören mehrere Gemeinden. Bitte wähle deine
+          unter „Bearbeiten“ aus.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function Summary({ system }: { system: PvSystem }) {
   const facts = [
     ["Modulleistung (brutto)", `${formatNumber(system.gross_power_kwp)} kWp`],
@@ -108,6 +139,7 @@ function Summary({ system }: { system: PvSystem }) {
           </div>
         ))}
       </dl>
+      <LocationLine system={system} />
       <ul className="divide-y border-t">
         {system.arrays.map((array) => (
           <li key={array.id} className="flex flex-wrap gap-x-4 py-2">
