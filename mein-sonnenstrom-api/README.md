@@ -39,11 +39,32 @@ uv run --env-file .env python -m mein_sonnenstrom.api.migrate
 After a change in `models.py` create one and review it:
 
 ```sh
-uv run --env-file .env alembic revision --autogenerate --rev-id 0006 -m "..."
+uv run --env-file .env alembic revision --autogenerate --rev-id 0007 -m "..."
 ```
 
 During a rollout the old version still runs on the new schema, so first only
 add columns, and drop old ones in a later release.
+
+## Devices
+
+A device, e.g. a script that reads a data logger, can send readings itself.
+The owner creates a key for the PV system on the page; it is shown once, only
+its hash is stored, and it can only add readings to this PV system.
+
+```sh
+curl https://<host>/api/device/meter-readings \
+  -H "Authorization: Bearer msk_..." -H "Content-Type: application/json" \
+  -d '{"readings": [{"meter": "production",
+       "read_at": "2026-12-20T10:15:00", "energy_kwh": 12345.6}]}'
+```
+
+The answer counts `added`, `unchanged` (already stored) and `rejected`
+readings. Rejected ones would let the meter run backwards or need more power
+than the modules have; unlike an import on the page, they do not stop the
+others. So a device can simply send everything it is not sure about again.
+
+On days with many readings only the first one is shown and used for the
+calibration.
 
 ## Location
 
@@ -158,6 +179,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   expected energy of the next days
 - `GET /api/me/pv-systems/{id}/comparison`: metered and computed energy
   between the readings of the production meter
+- `GET|POST|DELETE /api/me/pv-systems/{id}/device-key`: when the key was
+  created and last used; `POST` creates a new one instead of the old
+- `POST /api/device/meter-readings`: readings sent by a device
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
   does not answer

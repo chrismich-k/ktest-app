@@ -205,6 +205,25 @@ class MeterReading(Base):
     )
 
 
+class DeviceKey(Base):
+    """Lets a device add readings to a PV system, see device_keys.py."""
+
+    __tablename__ = "device_key"
+
+    # one key per PV system
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE"), primary_key=True
+    )
+    # SHA-256, hexadecimal
+    key_hash: Mapped[str] = mapped_column(unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+
 class WeatherLocation(Base):
     """Where weather is needed: the location of at least one PV system
     (see update_weather.py), without saying whose."""

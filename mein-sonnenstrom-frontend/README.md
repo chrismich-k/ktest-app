@@ -16,6 +16,9 @@ The weather forecast comes from Open-Meteo by way of the API; its license (CC
 BY 4.0) requires the note below it. The API also calculates the expected
 energy and compares it with the metered one.
 
+A device can send readings itself with a key created on the page (see
+"Devices" in `../mein-sonnenstrom-api/README.md`).
+
 ## Login
 
 The login belongs to the app's oauth2-proxy on the same host, not to this

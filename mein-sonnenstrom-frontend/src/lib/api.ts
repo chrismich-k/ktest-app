@@ -86,6 +86,12 @@ export type PvSystemInput = Pick<
   | "inverter_power_kw"
 > & { arrays: (Omit<PvArray, "id"> & { id?: string })[] }
 
+// lets a device send meter readings; the key itself is only shown once
+export type DeviceKey = {
+  created_at: string
+  last_used_at: string | null
+}
+
 export type Forecast = {
   updated_at: string | null // null: not loaded yet
   days: {
@@ -287,6 +293,42 @@ export function useDeleteMeterReading(systemId: string) {
     ...useRefreshMeterReadings(systemId),
   })
 }
+
+const deviceKey = (systemId: string) => `${pvSystems}/${systemId}/device-key`
+
+// null without a key
+export function useDeviceKey(systemId: string) {
+  return useQuery({
+    queryKey: ["device-key", systemId],
+    queryFn: () => request<DeviceKey | null>(deviceKey(systemId)),
+  })
+}
+
+function useRefreshDeviceKey(systemId: string) {
+  const queryClient = useQueryClient()
+  return {
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["device-key", systemId] }),
+  }
+}
+
+// replaces an existing key
+export function useCreateDeviceKey(systemId: string) {
+  return useMutation({
+    mutationFn: () => request<{ key: string }>(deviceKey(systemId), "POST"),
+    ...useRefreshDeviceKey(systemId),
+  })
+}
+
+export function useDeleteDeviceKey(systemId: string) {
+  return useMutation({
+    mutationFn: () => request<void>(deviceKey(systemId), "DELETE"),
+    ...useRefreshDeviceKey(systemId),
+  })
+}
+
+export const deviceUrl = () =>
+  `${window.location.origin}/api/device/meter-readings`
 
 export function meterReadingErrorMessage(error: Error) {
   if (error instanceof ApiError) {

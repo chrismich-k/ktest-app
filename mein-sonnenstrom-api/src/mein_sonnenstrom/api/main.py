@@ -1,6 +1,7 @@
 """meinSonnenstrom API, served under /api.
 
 - /api/health and other public endpoints: no login
+- /api/device...: for devices with a key of their own (device_keys.py)
 - /api/me...: only for logged-in users (see auth.py); in the cluster an
   Ingress with the oauth2-proxy middleware covers exactly this prefix
 """
@@ -9,6 +10,8 @@ from fastapi import APIRouter, Depends, FastAPI
 
 from mein_sonnenstrom.api import (
     comparison,
+    device,
+    device_keys,
     forecast,
     locations,
     mastr_units,
@@ -43,9 +46,11 @@ def read_me(user: CurrentUser) -> User:
 
 me.include_router(pv_systems.router)
 me.include_router(meter_readings.router)
+me.include_router(device_keys.router)
 me.include_router(forecast.router)
 me.include_router(comparison.router)
 me.include_router(mastr_units.router)
 api.include_router(locations.router)
+api.include_router(device.router)
 api.include_router(me)
 app.include_router(api)
