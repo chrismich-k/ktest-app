@@ -13,7 +13,8 @@ several, the municipality; own coordinates are rounded to about 1 km before
 they are sent (`parseCoordinates` in `src/lib/format.ts`).
 
 The weather forecast comes from Open-Meteo by way of the API; its license (CC
-BY 4.0) requires the note below it.
+BY 4.0) requires the note below it. The API also calculates the expected
+energy and compares it with the metered one.
 
 ## Login
 

@@ -1,0 +1,257 @@
+"""Fits the PV model to the readings of the production meter.
+
+Per weather source, as their radiation differs systematically. Few or poor
+readings move the parameters only a little away from typical values.
+"""
+
+from dataclasses import dataclass
+from itertools import pairwise
+
+import numpy as np
+from sqlalchemy import BigInteger, cast, extract, select
+from sqlalchemy.orm import Session
+
+from mein_sonnenstrom.api.models import (
+    Meter,
+    MeterReading,
+    PvSystem,
+    WeatherHour,
+    WeatherLocation,
+)
+from mein_sonnenstrom.api.open_meteo import Source
+from mein_sonnenstrom.api.pv_model import (
+    Array,
+    Modules,
+    Parameters,
+    Weather,
+    potential,
+    power,
+    unshaded,
+)
+
+# typical values and how far PV systems usually are from them
+TYPICAL = Parameters(factor=0.75, shading_deg=3.0)
+FACTOR_SPREAD = 0.1
+SHADING_SPREAD = 6.0
+
+FACTORS = np.linspace(0.3, 1.2, 181)
+SHADINGS = np.arange(0.0, 31.0)
+# energies are computed for these factors only; in between they are linear
+COARSE_FACTORS = np.linspace(0.3, 1.2, 13)
+
+DAY = 86400
+# shorter periods are joined: the model is meant for days, not for hours
+MIN_PERIOD = DAY
+MAX_PERIODS = 1000
+# hours a period may lack
+MAX_MISSING = 0.01
+# with less metered time the result counts as an estimate
+MIN_CALIBRATED = 30 * DAY
+# periods that say something about the error of a forecast
+SHORT_PERIOD = 35 * DAY
+MIN_SHORT_PERIODS = 5
+
+
+@dataclass(frozen=True)
+class Period:
+    """Time between two meter readings, seconds since 1970."""
+
+    start: float
+    end: float
+    metered_kwh: float
+    # None without (complete) weather data
+    computed_kwh: float | None = None
+    # far more off than usual
+    is_unusual: bool = False
+
+
+@dataclass(frozen=True)
+class Calibration:
+    parameters: Parameters
+    is_calibrated: bool
+    # mean error of short periods, each predicted without using it for the
+    # fit, relative to the metered energy
+    typical_error: float | None
+    periods: list[Period]
+
+
+def weather_location(
+    session: Session, system: PvSystem
+) -> WeatherLocation | None:
+    """None if no weather is loaded yet (update_weather.py)."""
+    location = system.location
+    if location is None:
+        return None
+    return session.scalar(
+        select(WeatherLocation).where(
+            WeatherLocation.latitude == location.latitude,
+            WeatherLocation.longitude == location.longitude,
+        )
+    )
+
+
+def load_weather(
+    session: Session, place: WeatherLocation, source: Source
+) -> Weather:
+    rows = session.execute(
+        select(
+            cast(extract("epoch", WeatherHour.ends_at), BigInteger),
+            WeatherHour.global_horizontal,
+            WeatherHour.direct_normal,
+            WeatherHour.diffuse_horizontal,
+            WeatherHour.temperature,
+            WeatherHour.wind_speed,
+        )
+        .where(
+            WeatherHour.location_id == place.id, WeatherHour.source == source
+        )
+        .order_by(WeatherHour.ends_at)
+    ).all()
+    columns = np.array(rows, dtype=float).reshape(-1, 6).T
+    return Weather(*columns)
+
+
+def modules_of(system: PvSystem) -> list[Modules]:
+    return [
+        Modules(a.peak_power_kwp, a.tilt_deg, a.azimuth_deg)
+        for a in system.arrays
+    ]
+
+
+def load_periods(session: Session, system: PvSystem) -> list[Period]:
+    readings = session.execute(
+        select(MeterReading.read_at, MeterReading.energy_kwh)
+        .where(
+            MeterReading.pv_system_id == system.id,
+            MeterReading.meter == Meter.PRODUCTION,
+        )
+        .order_by(MeterReading.read_at)
+    ).all()
+    states = [(at.timestamp(), energy) for at, energy in readings]
+    if len(states) < 2:
+        return []
+    shortest = MIN_PERIOD
+    while True:
+        kept = [states[0]]
+        for state in states[1:]:
+            if state[0] - kept[-1][0] >= shortest:
+                kept.append(state)
+        if len(kept) <= MAX_PERIODS + 1:
+            break
+        shortest *= 2
+    return [
+        Period(start, end, energy - before)
+        for (start, before), (end, energy) in pairwise(kept)
+    ]
+
+
+class _Sums:
+    """Sums of hourly values over periods; cut hours count in proportion."""
+
+    def __init__(self, ends_at: Array, periods: list[Period]):
+        self.starts = np.array([p.start for p in periods])
+        self.ends = np.array([p.end for p in periods])
+        # one step per hour without gaps: a missing hour adds nothing
+        first = ends_at[0] - 3600
+        self.slots = np.round((ends_at - first) / 3600).astype(int)
+        self.times = first + 3600 * np.arange(self.slots[-1] + 1)
+        present = self(np.ones_like(ends_at))
+        self.complete = (
+            (self.starts >= first)
+            & (self.ends <= ends_at[-1])
+            & (present >= (1 - MAX_MISSING) * (self.ends - self.starts) / 3600)
+        )
+
+    def __call__(self, values: Array) -> Array:
+        steps = np.zeros(len(self.times))
+        steps[self.slots] = values
+        total = np.cumsum(steps)
+        return np.interp(self.ends, self.times, total) - np.interp(
+            self.starts, self.times, total
+        )
+
+
+def calibrate(
+    weather: Weather,
+    system: PvSystem,
+    place: WeatherLocation,
+    periods: list[Period],
+) -> Calibration:
+    nothing = Calibration(TYPICAL, False, None, periods)
+    if not periods or not system.arrays or len(weather.ends_at) == 0:
+        return nothing
+    sums = _Sums(weather.ends_at, periods)
+    used = np.flatnonzero(sums.complete)
+    if len(used) == 0:
+        return nothing
+
+    hours = potential(
+        weather, modules_of(system), place.latitude, place.longitude
+    )
+    limit = system.inverter_power_kw
+    metered = np.array([p.metered_kwh for p in periods])[used]
+    # seen with real readings: about 10 % for a week, 4 % for a month
+    spread = np.sqrt(0.6 * (metered + 10) + (0.01 * metered) ** 2)
+
+    # loss per shading, factor and period
+    losses = np.empty((len(SHADINGS), len(FACTORS), len(used)))
+    for i, shading in enumerate(SHADINGS):
+        kw = (
+            hours.direct * unshaded(hours.elevation_deg, shading)
+            + hours.diffuse
+        )
+        coarse = np.array(
+            [
+                sums(np.minimum(f * kw, np.inf if limit is None else limit))[
+                    used
+                ]
+                for f in COARSE_FACTORS
+            ]
+        )
+        for j in range(len(used)):
+            computed = np.interp(FACTORS, COARSE_FACTORS, coarse[:, j])
+            off = (computed - metered[j]) / spread[j]
+            # grows linearly for large errors: snow, outages and misread
+            # meters must not dominate
+            losses[i, :, j] = 2 * (np.sqrt(1 + off**2) - 1)
+    prior = ((FACTORS - TYPICAL.factor) / FACTOR_SPREAD) ** 2 + (
+        (SHADINGS[:, None] - TYPICAL.shading_deg) / SHADING_SPREAD
+    ) ** 2
+    total = prior + losses.sum(axis=2)
+
+    def best(loss: Array) -> Parameters:
+        i, k = np.unravel_index(np.argmin(loss), loss.shape)
+        return Parameters(float(FACTORS[k]), float(SHADINGS[i]))
+
+    parameters = best(total)
+    computed = sums(power(hours, parameters, limit))[used]
+
+    short = np.flatnonzero((sums.ends - sums.starts)[used] <= SHORT_PERIOD)
+    typical_error = None
+    if len(short) >= MIN_SHORT_PERIODS and metered[short].sum() > 0:
+        # many periods share the same parameters without them
+        predicted: dict[Parameters, Array] = {}
+        error = 0.0
+        for j in short:
+            without = best(total - losses[:, :, j])
+            if without not in predicted:
+                predicted[without] = sums(power(hours, without, limit))[used]
+            error += abs(predicted[without][j] - metered[j])
+        typical_error = float(error / metered[short].sum())
+
+    result = list(periods)
+    for j, index in enumerate(used):
+        period = periods[index]
+        result[index] = Period(
+            period.start,
+            period.end,
+            period.metered_kwh,
+            float(computed[j]),
+            bool(abs(computed[j] - metered[j]) > 3 * spread[j]),
+        )
+    return Calibration(
+        parameters,
+        float((sums.ends - sums.starts)[used].sum()) >= MIN_CALIBRATED,
+        typical_error,
+        result,
+    )
