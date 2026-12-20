@@ -20,6 +20,8 @@ from sqlalchemy.orm import (
     relationship,
 )
 
+from mein_sonnenstrom.api.locations import Location, locate
+
 
 class Base(DeclarativeBase):
     # fixed constraint names, so that migrations can refer to them
@@ -42,6 +44,9 @@ class PvSystem(Base):
     __tablename__ = "pv_system"
     __table_args__ = (
         CheckConstraint("inverter_power_kw > 0", name="inverter_power"),
+        CheckConstraint(
+            "(latitude IS NULL) = (longitude IS NULL)", name="coordinates"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -51,6 +56,15 @@ class PvSystem(Base):
     owner_sub: Mapped[str] = mapped_column(index=True)
     name: Mapped[str]
     postal_code: Mapped[str | None]
+    # AGS; needed if the postcode area has several municipalities
+    municipality_key: Mapped[str | None]
+    # only if the owner entered them, see locations.py
+    latitude: Mapped[float | None] = mapped_column(
+        Numeric(4, 2, asdecimal=False)
+    )
+    longitude: Mapped[float | None] = mapped_column(
+        Numeric(4, 2, asdecimal=False)
+    )
     commissioned_on: Mapped[date | None]
     # sum of the inverters' rated AC power
     inverter_power_kw: Mapped[float | None] = mapped_column(
@@ -69,6 +83,15 @@ class PvSystem(Base):
         passive_deletes=True,
         lazy="selectin",
     )
+
+    @property
+    def location(self) -> Location | None:
+        return locate(
+            self.postal_code,
+            self.municipality_key,
+            self.latitude,
+            self.longitude,
+        )
 
     @property
     def mastr_units(self) -> list["MastrUnit"]:

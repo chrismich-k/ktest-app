@@ -8,6 +8,10 @@ with their own (`src/lib/mastr.ts`). They can also enter or import the states
 of their production and feed-in meters (`src/lib/meter-readings.ts`), from
 which the page calculates production and self-consumption.
 
+The location of a PV system follows from its postcode and, if that covers
+several, the municipality; own coordinates are rounded to about 1 km before
+they are sent (`parseCoordinates` in `src/lib/format.ts`).
+
 ## Login
 
 The login belongs to the app's oauth2-proxy on the same host, not to this

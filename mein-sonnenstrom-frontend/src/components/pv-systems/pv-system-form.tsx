@@ -2,6 +2,7 @@ import { useState, type SubmitEvent } from "react"
 import { Plus, Trash2, Unlink } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/pv-systems/field"
+import { LocationFields } from "@/components/pv-systems/location-fields"
 import { MastrImport } from "@/components/pv-systems/mastr-import"
 import {
   addUnit,
@@ -109,14 +110,6 @@ export function PvSystemForm({
           onValue={(name) => set({ name })}
         />
         <Field
-          label="Postleitzahl"
-          value={values.postalCode}
-          error={errors.postalCode}
-          inputMode="numeric"
-          maxLength={5}
-          onValue={(postalCode) => set({ postalCode })}
-        />
-        <Field
           label="Inbetriebnahme"
           type="date"
           value={values.commissionedOn}
@@ -132,6 +125,8 @@ export function PvSystemForm({
           onValue={(inverterPower) => set({ inverterPower })}
         />
       </div>
+
+      <LocationFields values={values} errors={errors} onChange={set} />
 
       <section className="space-y-3">
         <div>
