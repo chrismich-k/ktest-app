@@ -1,6 +1,7 @@
 import { useState } from "react"
-import { FileUp, Plus, Trash2 } from "lucide-react"
+import { FileUp, Plus, Router, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { DeviceAccess } from "@/components/pv-systems/device-access"
 import {
   MeterReadingForm,
   MeterReadingImport,
@@ -185,7 +186,8 @@ function ReadingTable({
       <p className="text-xs text-muted-foreground">
         Alle Werte in kWh, darunter jeweils der Zuwachs seit der vorigen
         Ablesung. Eigenverbrauch ist, was seit der letzten gemeinsamen Ablesung
-        beider Zähler erzeugt, aber nicht eingespeist wurde.
+        beider Zähler erzeugt, aber nicht eingespeist wurde. An Tagen mit
+        vielen Ablesungen steht hier nur die erste.
       </p>
       {rows.length > SHOWN && (
         <Button variant="ghost" size="sm" onClick={() => setAll(!all)}>
@@ -198,7 +200,9 @@ function ReadingTable({
 
 export function MeterReadings({ system }: { system: PvSystem }) {
   const { data: readings, isPending, error } = useMeterReadings(system.id)
-  const [mode, setMode] = useState<"view" | "add" | "import">("view")
+  const [mode, setMode] = useState<"view" | "add" | "import" | "device">(
+    "view",
+  )
   const view = () => setMode("view")
 
   return (
@@ -222,10 +226,20 @@ export function MeterReadings({ system }: { system: PvSystem }) {
               >
                 <FileUp aria-hidden="true" /> Importieren
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setMode("device")}
+              >
+                <Router aria-hidden="true" /> Gerät anbinden
+              </Button>
             </div>
           )}
           {mode === "add" && (
             <MeterReadingForm system={system} stored={readings} onDone={view} />
+          )}
+          {mode === "device" && (
+            <DeviceAccess systemId={system.id} onDone={view} />
           )}
           {mode === "import" && (
             <MeterReadingImport

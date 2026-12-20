@@ -45,7 +45,7 @@ function Reliability({
           : "Geschätzt mit typischen Werten. Mit Zählerständen deiner Erzeugung über mindestens einen Monat passt sich die Vorhersage an deine Anlage an."}
         {forecast.is_calibrated &&
           forecast.typical_error !== null &&
-          ` In Zeiträumen bis fünf Wochen lag sie bisher im Mittel etwa ${Math.round(forecast.typical_error * 100)} % daneben, einzelne Tage können stärker abweichen.`}
+          ` Mit den Wetterprognosen vom jeweiligen Vortag hätte die Vorhersage bisher im Mittel etwa ${Math.round(forecast.typical_error * 100)} % neben deinem Zähler gelegen, gerechnet über Zeiträume bis fünf Wochen. Einzelne Tage und Tage weiter in der Zukunft sind unsicherer.`}
       </p>
       {isIncomplete && (
         <p>

@@ -11,6 +11,7 @@ import numpy as np
 from sqlalchemy import BigInteger, cast, extract, select
 from sqlalchemy.orm import Session
 
+from mein_sonnenstrom.api.meter_readings import thinned
 from mein_sonnenstrom.api.models import (
     Meter,
     MeterReading,
@@ -119,15 +120,12 @@ def modules_of(system: PvSystem) -> list[Modules]:
 
 
 def load_periods(session: Session, system: PvSystem) -> list[Period]:
-    readings = session.execute(
-        select(MeterReading.read_at, MeterReading.energy_kwh)
-        .where(
-            MeterReading.pv_system_id == system.id,
-            MeterReading.meter == Meter.PRODUCTION,
+    states = [
+        (reading.read_at.timestamp(), reading.energy_kwh)
+        for reading in session.scalars(
+            thinned(system.id).where(MeterReading.meter == Meter.PRODUCTION)
         )
-        .order_by(MeterReading.read_at)
-    ).all()
-    states = [(at.timestamp(), energy) for at, energy in readings]
+    ]
     if len(states) < 2:
         return []
     shortest = MIN_PERIOD
