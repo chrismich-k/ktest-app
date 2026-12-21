@@ -8,9 +8,7 @@ from pydantic import BaseModel
 
 from mein_sonnenstrom.api.auth import CurrentUser
 from mein_sonnenstrom.api.calibration import (
-    calibrate,
-    load_periods,
-    load_weather,
+    cached_calibration,
     weather_location,
 )
 from mein_sonnenstrom.api.db import DbSession
@@ -24,7 +22,8 @@ class PeriodOut(BaseModel):
     start: datetime
     end: datetime
     metered_kwh: float
-    computed_kwh: float
+    # None: no weather yet, which follows some days later
+    computed_kwh: float | None
     is_unusual: bool
 
 
@@ -33,7 +32,6 @@ class Comparison(BaseModel):
     factor: float
     shading_deg: float
     typical_error: float | None
-    # only those with weather data, which follows some days later
     periods: list[PeriodOut]
 
 
@@ -43,25 +41,24 @@ def read_comparison(
 ) -> Comparison | None:
     """None as long as there is nothing to compare."""
     system = get_system(session, user, system_id)
-    periods = load_periods(session, system)
     place = weather_location(session, system)
-    if place is None or not periods:
+    if place is None:
         return None
-    weather = load_weather(session, place, Source.SATELLITE)
-    result = calibrate(weather, system, place, periods)
+    result, _ = cached_calibration(session, system, place, Source.SATELLITE)
+    if not any(p.computed_kwh is not None for p in result.periods):
+        return None
     compared = [
         PeriodOut(
             start=datetime.fromtimestamp(p.start, UTC),
             end=datetime.fromtimestamp(p.end, UTC),
-            metered_kwh=round(p.metered_kwh, 1),
-            computed_kwh=round(p.computed_kwh, 1),
+            metered_kwh=round(p.metered_kwh, 2),
+            computed_kwh=(
+                None if p.computed_kwh is None else round(p.computed_kwh, 2)
+            ),
             is_unusual=p.is_unusual,
         )
         for p in result.periods
-        if p.computed_kwh is not None
     ]
-    if not compared:
-        return None
     return Comparison(
         is_calibrated=result.is_calibrated,
         factor=round(result.parameters.factor, 3),

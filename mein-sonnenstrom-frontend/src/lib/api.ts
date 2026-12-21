@@ -4,75 +4,80 @@
 // The session is an httpOnly cookie of oauth2-proxy: this code never sees
 // a token. /api/me... answers 401 when nobody is logged in.
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  useMutation,
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 export type User = {
-  sub: string
-  username: string | null
-  email: string | null
-  name: string | null
-}
+  sub: string;
+  username: string | null;
+  email: string | null;
+  name: string | null;
+};
 
 // areas of a PV system with the same tilt and azimuth
 export type PvArray = {
-  id: string
-  name: string
-  peak_power_kwp: number
-  tilt_deg: number | null // 0 = horizontal, 90 = vertical
-  azimuth_deg: number | null // 0 = north, 90 = east, 180 = south
-  mastr_number: string | null // unit in the MaStR the modules belong to
-}
+  id: string;
+  name: string;
+  peak_power_kwp: number;
+  tilt_deg: number | null; // 0 = horizontal, 90 = vertical
+  azimuth_deg: number | null; // 0 = north, 90 = east, 180 = south
+  mastr_number: string | null; // unit in the MaStR the modules belong to
+};
 
 // modules with the same direction, as far as the MaStR knows it
 export type MastrArea = {
-  azimuth_deg: number | null
-  tilt_min_deg: number | null
-  tilt_max_deg: number | null
-}
+  azimuth_deg: number | null;
+  tilt_min_deg: number | null;
+  tilt_max_deg: number | null;
+};
 
 // public data of a solar unit in the Marktstammdatenregister (MaStR)
 export type MastrUnit = {
-  mastr_number: string
-  changed_on: string | null
-  operating_status: string | null
-  postal_code: string | null
-  commissioned_on: string | null
-  gross_power_kwp: number
-  net_power_kw: number | null
-  inverter_power_kw: number | null
-  module_count: number | null
-  areas: MastrArea[] // at least one
-  fetched_at: string
-}
+  mastr_number: string;
+  changed_on: string | null;
+  operating_status: string | null;
+  postal_code: string | null;
+  commissioned_on: string | null;
+  gross_power_kwp: number;
+  net_power_kw: number | null;
+  inverter_power_kw: number | null;
+  module_count: number | null;
+  areas: MastrArea[]; // at least one
+  fetched_at: string;
+};
 
 // rounded to two decimals (about 1 km)
 export type Location = {
-  latitude: number
-  longitude: number
-  municipality: string | null // null: the owner's own coordinates
-  is_assumed: boolean // the municipality still has to be chosen
-}
+  latitude: number;
+  longitude: number;
+  municipality: string | null; // null: the owner's own coordinates
+  is_assumed: boolean; // the municipality still has to be chosen
+};
 
 export type Municipality = {
-  municipality_key: string
-  municipality: string
-}
+  municipality_key: string;
+  municipality: string;
+};
 
 export type PvSystem = {
-  id: string
-  name: string
-  postal_code: string | null
-  municipality_key: string | null
-  latitude: number | null // only if entered by the owner
-  longitude: number | null
-  location: Location | null // what follows from the fields above
-  commissioned_on: string | null // yyyy-mm-dd
-  inverter_power_kw: number | null
-  arrays: PvArray[]
-  mastr_units: MastrUnit[] // those the arrays are linked to
-  gross_power_kwp: number // all modules
-  net_power_kw: number | null // the smaller of modules and inverters
-}
+  id: string;
+  name: string;
+  postal_code: string | null;
+  municipality_key: string | null;
+  latitude: number | null; // only if entered by the owner
+  longitude: number | null;
+  location: Location | null; // what follows from the fields above
+  commissioned_on: string | null; // yyyy-mm-dd
+  inverter_power_kw: number | null;
+  arrays: PvArray[];
+  mastr_units: MastrUnit[]; // those the arrays are linked to
+  gross_power_kwp: number; // all modules
+  net_power_kw: number | null; // the smaller of modules and inverters
+};
 
 // arrays without an ID are added, existing ones missing here are deleted
 export type PvSystemInput = Pick<
@@ -84,63 +89,63 @@ export type PvSystemInput = Pick<
   | "longitude"
   | "commissioned_on"
   | "inverter_power_kw"
-> & { arrays: (Omit<PvArray, "id"> & { id?: string })[] }
+> & { arrays: (Omit<PvArray, "id"> & { id?: string })[] };
 
 // lets a device send meter readings; the key itself is only shown once
 export type DeviceKey = {
-  created_at: string
-  last_used_at: string | null
-}
+  created_at: string;
+  last_used_at: string | null;
+};
 
 export type Forecast = {
-  updated_at: string | null // null: not loaded yet
+  updated_at: string | null; // null: not loaded yet
   days: {
-    day: string // yyyy-mm-dd
-    irradiation_kwh_m2: number // on a horizontal square metre
-    temperature_min: number
-    temperature_max: number
-    energy_kwh: number | null // expected; null without arrays
-  }[]
-  is_calibrated: boolean // false: typical values, no meter readings
-  typical_error: number | null // share, for periods of up to five weeks
-}
+    day: string; // yyyy-mm-dd
+    irradiation_kwh_m2: number; // on a horizontal square metre
+    temperature_min: number;
+    temperature_max: number;
+    energy_kwh: number | null; // expected; null without arrays
+  }[];
+  is_calibrated: boolean; // false: typical values, no meter readings
+  typical_error: number | null; // share, for periods of up to five weeks
+};
 
 // metered and computed energy between readings of the production meter
 export type Comparison = {
-  is_calibrated: boolean
-  factor: number // share of the rated power that arrives at the meter
-  shading_deg: number // below this elevation of the sun obstacles shade
-  typical_error: number | null
+  is_calibrated: boolean;
+  factor: number; // share of the rated power that arrives at the meter
+  shading_deg: number; // below this elevation of the sun obstacles shade
+  typical_error: number | null;
   periods: {
-    start: string
-    end: string
-    metered_kwh: number
-    computed_kwh: number
-    is_unusual: boolean
-  }[]
-}
+    start: string;
+    end: string;
+    metered_kwh: number;
+    computed_kwh: number | null; // null: weather follows in a few days
+    is_unusual: boolean;
+  }[];
+};
 
 // production: everything the PV system produced; feed_in: the part of it
 // that went into the grid
-export type Meter = "production" | "feed_in"
+export type Meter = "production" | "feed_in";
 
 // state of a meter at a point in time
 export type MeterReading = {
-  id: string
-  meter: Meter
-  read_at: string
-  energy_kwh: number
-}
+  id: string;
+  meter: Meter;
+  read_at: string;
+  energy_kwh: number;
+};
 
 // read_at without an offset: German local time
-export type MeterReadingInput = Omit<MeterReading, "id">
+export type MeterReadingInput = Omit<MeterReading, "id">;
 
 export class ApiError extends Error {
-  status: number
+  status: number;
 
   constructor(status: number, message: string) {
-    super(message)
-    this.status = status
+    super(message);
+    this.status = status;
   }
 }
 
@@ -153,53 +158,54 @@ async function request<T>(
     method,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  });
   if (!response.ok) {
     // detail is a string, or a list of objects for invalid input (422)
-    const detail = (await response.json().catch(() => null))?.detail
+    const detail = (await response.json().catch(() => null))?.detail;
     throw new ApiError(
       response.status,
       typeof detail === "string"
         ? detail
         : `${response.status} ${response.statusText}`,
-    )
+    );
   }
-  return (response.status === 204 ? undefined : await response.json()) as T
+  return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
 // the logged-in user, or null when nobody is logged in
 export async function fetchMe(): Promise<User | null> {
   try {
-    return await request<User>("/api/me")
+    return await request<User>("/api/me");
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) return null
-    throw error
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
   }
 }
 
 export function useMe() {
-  return useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false })
+  return useQuery({ queryKey: ["me"], queryFn: fetchMe, retry: false });
 }
 
-const pvSystems = "/api/me/pv-systems"
+const pvSystems = "/api/me/pv-systems";
 
 export function usePvSystems() {
   return useQuery({
     queryKey: ["pv-systems"],
     queryFn: () => request<PvSystem[]>(pvSystems),
-  })
+  });
 }
 
 function useRefreshPvSystems() {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return {
     onSuccess: () => {
       // the expected energy depends on the modules
-      void queryClient.invalidateQueries({ queryKey: ["forecast"] })
-      void queryClient.invalidateQueries({ queryKey: ["comparison"] })
-      return queryClient.invalidateQueries({ queryKey: ["pv-systems"] })
+      void queryClient.invalidateQueries({ queryKey: ["forecast"] });
+      void queryClient.invalidateQueries({ queryKey: ["comparison"] });
+      void queryClient.invalidateQueries({ queryKey: ["day-curve"] });
+      return queryClient.invalidateQueries({ queryKey: ["pv-systems"] });
     },
-  }
+  };
 }
 
 // creates a PV system, or changes the one with this ID
@@ -210,14 +216,14 @@ export function useSavePvSystem(id?: string) {
         ? request<PvSystem>(pvSystems, "POST", input)
         : request<PvSystem>(`${pvSystems}/${id}`, "PUT", input),
     ...useRefreshPvSystems(),
-  })
+  });
 }
 
 export function useDeletePvSystem(id: string) {
   return useMutation({
     mutationFn: () => request<void>(`${pvSystems}/${id}`, "DELETE"),
     ...useRefreshPvSystems(),
-  })
+  });
 }
 
 // those a postcode area covers, largest part first
@@ -228,7 +234,7 @@ export function useMunicipalities(postalCode: string) {
       request<Municipality[]>(`/api/postal-codes/${postalCode}/municipalities`),
     enabled: /^[0-9]{5}$/.test(postalCode),
     staleTime: Infinity,
-  })
+  });
 }
 
 // the location is part of the key: after a change the old weather is wrong
@@ -237,7 +243,7 @@ export function useForecast({ id, location }: PvSystem) {
     queryKey: ["forecast", id, location?.latitude, location?.longitude],
     queryFn: () => request<Forecast>(`${pvSystems}/${id}/forecast`),
     enabled: location !== null,
-  })
+  });
 }
 
 // null as long as there is nothing to compare
@@ -245,32 +251,61 @@ export function useComparison({ id, location }: PvSystem) {
   return useQuery({
     queryKey: ["comparison", id, location?.latitude, location?.longitude],
     queryFn: () => request<Comparison | null>(`${pvSystems}/${id}/comparison`),
-  })
+  });
+}
+
+// energy per hour of a day with readings from a device; null without such
+// a day; a value is null where data is missing
+export type DayCurve = {
+  day: string;
+  previous_day: string | null;
+  next_day: string | null;
+  hours: {
+    start: string;
+    metered_kwh: number | null;
+    computed_kwh: number | null; // with the weather that came
+    forecast_kwh: number | null; // with the forecast of the day before
+  }[];
+};
+
+// without a day the newest one
+export function useDayCurve({ id, location }: PvSystem, day?: string) {
+  return useQuery({
+    queryKey: ["day-curve", id, day, location?.latitude, location?.longitude],
+    queryFn: () =>
+      request<DayCurve | null>(
+        `${pvSystems}/${id}/day-curve${day ? `?day=${day}` : ""}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
 }
 
 const meterReadings = (systemId: string) =>
-  `${pvSystems}/${systemId}/meter-readings`
+  `${pvSystems}/${systemId}/meter-readings`;
 
 // in the order of their times
 export function useMeterReadings(systemId: string) {
   return useQuery({
     queryKey: ["meter-readings", systemId],
     queryFn: () => request<MeterReading[]>(meterReadings(systemId)),
-  })
+  });
 }
 
 function useRefreshMeterReadings(systemId: string) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return {
     onSuccess: () => {
       // both are calibrated with the readings
-      void queryClient.invalidateQueries({ queryKey: ["forecast", systemId] })
-      void queryClient.invalidateQueries({ queryKey: ["comparison", systemId] })
+      void queryClient.invalidateQueries({ queryKey: ["forecast", systemId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["comparison", systemId],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["day-curve", systemId] });
       return queryClient.invalidateQueries({
         queryKey: ["meter-readings", systemId],
-      })
+      });
     },
-  }
+  };
 }
 
 // stores all readings or none; those already stored are skipped
@@ -283,7 +318,7 @@ export function useAddMeterReadings(systemId: string) {
         { readings },
       ),
     ...useRefreshMeterReadings(systemId),
-  })
+  });
 }
 
 export function useDeleteMeterReading(systemId: string) {
@@ -291,25 +326,25 @@ export function useDeleteMeterReading(systemId: string) {
     mutationFn: (id: string) =>
       request<void>(`${meterReadings(systemId)}/${id}`, "DELETE"),
     ...useRefreshMeterReadings(systemId),
-  })
+  });
 }
 
-const deviceKey = (systemId: string) => `${pvSystems}/${systemId}/device-key`
+const deviceKey = (systemId: string) => `${pvSystems}/${systemId}/device-key`;
 
 // null without a key
 export function useDeviceKey(systemId: string) {
   return useQuery({
     queryKey: ["device-key", systemId],
     queryFn: () => request<DeviceKey | null>(deviceKey(systemId)),
-  })
+  });
 }
 
 function useRefreshDeviceKey(systemId: string) {
-  const queryClient = useQueryClient()
+  const queryClient = useQueryClient();
   return {
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["device-key", systemId] }),
-  }
+  };
 }
 
 // replaces an existing key
@@ -317,29 +352,29 @@ export function useCreateDeviceKey(systemId: string) {
   return useMutation({
     mutationFn: () => request<{ key: string }>(deviceKey(systemId), "POST"),
     ...useRefreshDeviceKey(systemId),
-  })
+  });
 }
 
 export function useDeleteDeviceKey(systemId: string) {
   return useMutation({
     mutationFn: () => request<void>(deviceKey(systemId), "DELETE"),
     ...useRefreshDeviceKey(systemId),
-  })
+  });
 }
 
 export const deviceUrl = () =>
-  `${window.location.origin}/api/device/meter-readings`
+  `${window.location.origin}/api/device/meter-readings`;
 
 export function meterReadingErrorMessage(error: Error) {
   if (error instanceof ApiError) {
     if (error.status === 404)
-      return "Diesen Eintrag gibt es nicht mehr. Bitte lade die Seite neu."
+      return "Diesen Eintrag gibt es nicht mehr. Bitte lade die Seite neu.";
     if (error.status === 409)
-      return "So viele Zählerstände können nicht gespeichert werden."
+      return "So viele Zählerstände können nicht gespeichert werden.";
     if (error.status === 422)
-      return "Die Zählerstände passen nicht zu den schon gespeicherten. Bitte lade die Seite neu und prüfe sie."
+      return "Die Zählerstände passen nicht zu den schon gespeicherten. Bitte lade die Seite neu und prüfe sie.";
   }
-  return errorMessage(error)
+  return errorMessage(error);
 }
 
 // asks the MaStR for a solar unit; the API caches it for an hour
@@ -349,42 +384,42 @@ export function useLookUpMastrUnit() {
       request<MastrUnit>(`/api/me/mastr-units/${encodeURIComponent(number)}`),
     // PV systems linked to this unit show its data, too
     ...useRefreshPvSystems(),
-  })
+  });
 }
 
 export function mastrErrorMessage(error: Error) {
   if (error instanceof ApiError) {
     if (error.status === 404)
-      return "Zu dieser Nummer gibt es keine öffentlich sichtbare Solaranlage."
+      return "Zu dieser Nummer gibt es keine öffentlich sichtbare Solaranlage.";
     if (error.status === 429)
-      return "Das waren zu viele Abfragen. Bitte versuche es in einer Stunde noch einmal."
+      return "Das waren zu viele Abfragen. Bitte versuche es in einer Stunde noch einmal.";
     if (error.status === 503)
-      return "Das Marktstammdatenregister ist gerade nicht erreichbar. Du kannst die Daten auch von Hand eintragen."
+      return "Das Marktstammdatenregister ist gerade nicht erreichbar. Du kannst die Daten auch von Hand eintragen.";
   }
-  return errorMessage(error)
+  return errorMessage(error);
 }
 
 // full page navigations, not fetches: they redirect to Keycloak and back.
 // returnTo must be a path on this host (oauth2-proxy rejects others).
 export const loginUrl = (returnTo: string) =>
-  `/oauth2/start?rd=${encodeURIComponent(returnTo)}`
+  `/oauth2/start?rd=${encodeURIComponent(returnTo)}`;
 
 // oauth2-proxy also ends the Keycloak session (backend logout)
-export const logoutUrl = `/oauth2/sign_out?rd=${encodeURIComponent("/")}`
+export const logoutUrl = `/oauth2/sign_out?rd=${encodeURIComponent("/")}`;
 
 // for the user: the API's own messages are English
 export function errorMessage(error: Error) {
   if (error instanceof ApiError) {
     if (error.status === 401)
-      return "Deine Sitzung ist abgelaufen. Bitte melde dich neu an."
+      return "Deine Sitzung ist abgelaufen. Bitte melde dich neu an.";
     if (error.status === 404)
-      return "Diese Anlage gibt es nicht mehr. Bitte lade die Seite neu."
+      return "Diese Anlage gibt es nicht mehr. Bitte lade die Seite neu.";
     if (error.status === 409)
-      return "Du hast die maximale Anzahl an Anlagen erreicht."
-    if (error.status === 422) return "Die Angaben sind ungültig."
+      return "Du hast die maximale Anzahl an Anlagen erreicht.";
+    if (error.status === 422) return "Die Angaben sind ungültig.";
   }
-  return "Das hat nicht geklappt. Bitte versuche es später noch einmal."
+  return "Das hat nicht geklappt. Bitte versuche es später noch einmal.";
 }
 
 export const displayName = (user: User) =>
-  user.name ?? user.username ?? user.email ?? "Unbekannt"
+  user.name ?? user.username ?? user.email ?? "Unbekannt";

@@ -1,0 +1,195 @@
+"""Metered and computed energy per hour of a day:
+/api/me/pv-systems/{id}/day-curve."""
+
+import uuid
+from bisect import bisect_left
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import numpy as np
+from fastapi import APIRouter, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import Date, func, select
+from sqlalchemy.orm import Session
+
+from mein_sonnenstrom.api.auth import CurrentUser
+from mein_sonnenstrom.api.calibration import (
+    cached_calibration,
+    modules_of,
+    weather_location,
+)
+from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
+from mein_sonnenstrom.api.open_meteo import Source
+from mein_sonnenstrom.api.pv_model import Weather, potential, power
+from mein_sonnenstrom.api.pv_systems import get_system
+
+router = APIRouter(prefix="/pv-systems/{system_id}/day-curve")
+
+LOCAL_TIME = ZoneInfo("Europe/Berlin")
+# readings of the production meter that make a day worth showing: a device
+# sends them, people do not read meters that often
+MIN_READINGS = 12
+# longest time between readings in which the energy is spread evenly
+MAX_GAP = timedelta(minutes=45)
+
+
+class Hour(BaseModel):
+    start: datetime
+    # None where something is missing
+    metered_kwh: float | None
+    # with the weather that came: satellite data, some days later
+    computed_kwh: float | None
+    # with the forecast of the day before
+    forecast_kwh: float | None
+
+
+class DayCurve(BaseModel):
+    day: date
+    # the nearest days with many readings
+    previous_day: date | None
+    next_day: date | None
+    # local hours: 23 or 25 on the days summer time starts or ends
+    hours: list[Hour]
+
+
+def _days_with_readings(session: Session, system_id: uuid.UUID) -> list[date]:
+    day = func.date(
+        func.timezone(LOCAL_TIME.key, MeterReading.read_at), type_=Date
+    )
+    return [
+        found
+        for found in session.scalars(
+            select(day)
+            .where(
+                MeterReading.pv_system_id == system_id,
+                MeterReading.meter == Meter.PRODUCTION,
+            )
+            .group_by(day)
+            .having(func.count() >= MIN_READINGS)
+            .order_by(day)
+        )
+        if isinstance(found, date)
+    ]
+
+
+def _hour_bounds(day: date) -> list[datetime]:
+    # in UTC: the difference of two local times ignores summer time
+    first, last = (
+        datetime.combine(d, datetime.min.time(), LOCAL_TIME).astimezone(UTC)
+        for d in (day, day + timedelta(days=1))
+    )
+    hours = round((last - first).total_seconds() / 3600)
+    return [first + timedelta(hours=i) for i in range(hours + 1)]
+
+
+def _metered(
+    session: Session, system_id: uuid.UUID, bounds: list[datetime]
+) -> list[float | None]:
+    columns = select(MeterReading.read_at, MeterReading.energy_kwh).where(
+        MeterReading.pv_system_id == system_id,
+        MeterReading.meter == Meter.PRODUCTION,
+    )
+    at = MeterReading.read_at
+    queries = (
+        columns.where(at < bounds[0]).order_by(at.desc()).limit(1),
+        columns.where(at.between(bounds[0], bounds[-1])),
+        columns.where(at > bounds[-1]).order_by(at).limit(1),
+    )
+    states = sorted(tuple(row) for q in queries for row in session.execute(q))
+    times = [time for time, _ in states]
+
+    def counter(t: datetime) -> float | None:
+        i = bisect_left(times, t)
+        if i < len(states) and times[i] == t:
+            return states[i][1]
+        if i == 0 or i == len(states):
+            return None
+        (t0, e0), (t1, e1) = states[i - 1], states[i]
+        if e0 == e1:
+            # nothing produced, at night also over long gaps
+            return e0
+        if t1 - t0 > MAX_GAP:
+            return None
+        return e0 + (e1 - e0) * ((t - t0) / (t1 - t0))
+
+    counters = [counter(t) for t in bounds]
+    return [
+        None if a is None or b is None else round(b - a, 3)
+        for a, b in zip(counters, counters[1:], strict=False)
+    ]
+
+
+def _computed(
+    session: Session,
+    system: PvSystem,
+    source: Source,
+    bounds: list[datetime],
+) -> list[float | None]:
+    place = weather_location(session, system)
+    if place is None or not system.arrays:
+        return [None] * (len(bounds) - 1)
+    calibration, weather = cached_calibration(session, system, place, source)
+    ends = np.array([b.timestamp() for b in bounds[1:]])
+    index = np.searchsorted(weather.ends_at, ends)
+    index = np.minimum(index, max(len(weather.ends_at) - 1, 0))
+    found = (
+        weather.ends_at[index] == ends
+        if len(weather.ends_at)
+        else np.zeros(len(ends), bool)
+    )
+    if not found.any():
+        return [None] * len(ends)
+    rows = index[found]
+    hours = Weather(*(column[rows] for column in vars(weather).values()))
+    kw = power(
+        potential(hours, modules_of(system), place.latitude, place.longitude),
+        calibration.parameters,
+        system.inverter_power_kw,
+    )
+    values: list[float | None] = [None] * len(ends)
+    for i, value in zip(np.flatnonzero(found), kw, strict=True):
+        values[i] = round(float(value), 3)
+    return values
+
+
+@router.get("")
+def read_day_curve(
+    system_id: uuid.UUID,
+    user: CurrentUser,
+    session: DbSession,
+    day: date | None = None,
+) -> DayCurve | None:
+    """Without `day` the newest one with many readings; None if there is
+    none."""
+    system = get_system(session, user, system_id)
+    days = _days_with_readings(session, system_id)
+    if not days:
+        return None
+    if day is None:
+        day = days[-1]
+    elif day not in days:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "not enough readings on this day"
+        )
+    i = days.index(day)
+    bounds = _hour_bounds(day)
+    metered = _metered(session, system_id, bounds)
+    computed = _computed(session, system, Source.SATELLITE, bounds)
+    forecast = _computed(session, system, Source.DAY_AHEAD, bounds)
+    return DayCurve(
+        day=day,
+        previous_day=days[i - 1] if i > 0 else None,
+        next_day=days[i + 1] if i + 1 < len(days) else None,
+        hours=[
+            Hour(
+                start=start,
+                metered_kwh=m,
+                computed_kwh=c,
+                forecast_kwh=f,
+            )
+            for start, m, c, f in zip(
+                bounds, metered, computed, forecast, strict=False
+            )
+        ],
+    )
