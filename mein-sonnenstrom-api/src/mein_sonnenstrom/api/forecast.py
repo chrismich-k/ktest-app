@@ -11,9 +11,8 @@ from pydantic import BaseModel
 
 from mein_sonnenstrom.api.auth import CurrentUser
 from mein_sonnenstrom.api.calibration import (
-    calibrate,
-    load_periods,
-    load_weather,
+    cached_calibration,
+    cached_weather,
     modules_of,
     weather_location,
 )
@@ -56,13 +55,11 @@ def read_forecast(
     place = weather_location(session, system)
     if place is None:
         return Forecast()
-    weather = load_weather(session, place, Source.FORECAST)
-    calibration = calibrate(
-        # the past of what is shown here: forecasts, not measured weather
-        load_weather(session, place, Source.DAY_AHEAD),
-        system,
-        place,
-        load_periods(session, system),
+    weather = cached_weather(session, place, Source.FORECAST)
+    # calibrated with the past of what is shown here: forecasts, not
+    # measured weather
+    calibration, _ = cached_calibration(
+        session, system, place, Source.DAY_AHEAD
     )
     energy = power(
         potential(

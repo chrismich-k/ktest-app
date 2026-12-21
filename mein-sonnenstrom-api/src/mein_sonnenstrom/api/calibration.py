@@ -4,11 +4,14 @@ Per weather source, as their radiation differs systematically. Few or poor
 readings move the parameters only a little away from typical values.
 """
 
+import threading
+from collections import OrderedDict
+from collections.abc import Callable, Hashable
 from dataclasses import dataclass
 from itertools import pairwise
 
 import numpy as np
-from sqlalchemy import BigInteger, cast, extract, select
+from sqlalchemy import BigInteger, cast, extract, func, select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.meter_readings import thinned
@@ -18,6 +21,7 @@ from mein_sonnenstrom.api.models import (
     PvSystem,
     WeatherHour,
     WeatherLocation,
+    WeatherSeries,
 )
 from mein_sonnenstrom.api.open_meteo import Source
 from mein_sonnenstrom.api.pv_model import (
@@ -253,3 +257,79 @@ def calibrate(
         typical_error,
         result,
     )
+
+
+class _Cache[T]:
+    """The newest results, shared by the requests of one process. Keys hold
+    everything a result depends on, so nothing needs to be invalidated."""
+
+    def __init__(self, size: int):
+        self.size = size
+        self.items: OrderedDict[Hashable, T] = OrderedDict()
+        self.lock = threading.Lock()
+
+    def get(self, key: Hashable, make: Callable[[], T]) -> T:
+        with self.lock:
+            if key in self.items:
+                self.items.move_to_end(key)
+                return self.items[key]
+        value = make()
+        with self.lock:
+            self.items[key] = value
+            while len(self.items) > self.size:
+                self.items.popitem(last=False)
+        return value
+
+
+# about 4 MB for ten years of hours
+_weather = _Cache[Weather](16)
+_calibrations = _Cache[Calibration](256)
+
+
+def cached_weather(
+    session: Session, place: WeatherLocation, source: Source
+) -> Weather:
+    if source == Source.FORECAST:
+        version = place.forecast_updated_at
+    else:
+        # update_weather.py changes it with the hours
+        series = session.get(WeatherSeries, (place.id, source))
+        version = series and (series.first_day, series.last_day)
+    return _weather.get(
+        (place.id, source, version),
+        lambda: load_weather(session, place, source),
+    )
+
+
+def cached_calibration(
+    session: Session, system: PvSystem, place: WeatherLocation, source: Source
+) -> tuple[Calibration, Weather]:
+    """Calibrated with the weather of `source`, and that weather."""
+    weather = cached_weather(session, place, source)
+    readings = session.execute(
+        select(
+            func.count(),
+            func.max(MeterReading.read_at),
+            func.sum(MeterReading.energy_kwh),
+        ).where(
+            MeterReading.pv_system_id == system.id,
+            MeterReading.meter == Meter.PRODUCTION,
+        )
+    ).one()
+    key = (
+        system.id,
+        source,
+        place.id,
+        len(weather.ends_at),
+        weather.ends_at[-1] if len(weather.ends_at) else None,
+        tuple(modules_of(system)),
+        system.inverter_power_kw,
+        tuple(readings),
+    )
+    calibration = _calibrations.get(
+        key,
+        lambda: calibrate(
+            weather, system, place, load_periods(session, system)
+        ),
+    )
+    return calibration, weather

@@ -105,7 +105,8 @@ fit the metered energy to one source do not fit another, so never mix them.
 `calibration.py` fits two parameters of it to the readings of the production
 meter: a factor for all constant losses, and the elevation of the sun below
 which obstacles keep off the direct light. Both are calculated on request
-(less than a second for several years) and not stored.
+(less than a second for several years) and kept in memory only, as long
+as nothing they depend on changes.
 
 - The forecast uses parameters fitted to the `day_ahead` series, the
   comparison with past readings those fitted to `satellite`.
@@ -179,6 +180,10 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   expected energy of the next days
 - `GET /api/me/pv-systems/{id}/comparison`: metered and computed energy
   between the readings of the production meter
+- `GET /api/me/pv-systems/{id}/day-curve?day=2026-12-20`: metered energy per
+  hour of a day with many readings (from a device), computed with the
+  weather that came and with the forecast of the day before; without `day`
+  the newest such day
 - `GET|POST|DELETE /api/me/pv-systems/{id}/device-key`: when the key was
   created and last used; `POST` creates a new one instead of the old
 - `POST /api/device/meter-readings`: readings sent by a device

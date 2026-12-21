@@ -1,32 +1,33 @@
-import { useState } from "react"
-import { Button } from "@/components/ui/button"
-import { useComparison, type PvSystem } from "@/lib/api"
-import { formatDate, formatNumber } from "@/lib/format"
-import { toLocalTime } from "@/lib/meter-readings"
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { DayCurveView } from "@/components/pv-systems/day-curve";
+import { useComparison, type PvSystem } from "@/lib/api";
+import { formatDate, formatNumber } from "@/lib/format";
+import { toLocalTime } from "@/lib/meter-readings";
 
-const SHOWN = 8
+const SHOWN = 8;
 
 const day = (time: string) =>
-  formatDate(toLocalTime(new Date(time)).slice(0, 10))
+  formatDate(toLocalTime(new Date(time)).slice(0, 10));
 
 // "+12 %": metered compared with computed
-function deviation(metered: number, computed: number) {
-  if (computed < 1) return "–"
-  const percent = Math.round((metered / computed - 1) * 100)
-  return `${percent > 0 ? "+" : ""}${percent + 0} %`
+function deviation(metered: number, computed: number | null) {
+  if (computed === null || computed < 1) return "–";
+  const percent = Math.round((metered / computed - 1) * 100);
+  return `${percent > 0 ? "+" : ""}${percent + 0} %`;
 }
 
 // Only an extra: nothing is shown while loading, after an error or as long
 // as there is nothing to compare.
 export function ComparisonSection({ system }: { system: PvSystem }) {
-  const { data: comparison } = useComparison(system)
-  const [all, setAll] = useState(false)
-  if (!comparison || system.arrays.length === 0) return null
+  const { data: comparison } = useComparison(system);
+  const [all, setAll] = useState(false);
+  if (!comparison || system.arrays.length === 0) return null;
 
-  const newestFirst = comparison.periods.toReversed()
-  const shown = all ? newestFirst : newestFirst.slice(0, SHOWN)
-  const heading = "py-1 pl-1.5 text-right align-bottom font-normal sm:pl-3"
-  const cell = "py-2 pl-1.5 text-right align-top tabular-nums sm:pl-3"
+  const newestFirst = comparison.periods.toReversed();
+  const shown = all ? newestFirst : newestFirst.slice(0, SHOWN);
+  const heading = "py-1 pl-1.5 text-right align-bottom font-normal sm:pl-3";
+  const cell = "py-2 pl-1.5 text-right align-top tabular-nums sm:pl-3";
   return (
     <section className="space-y-3 border-t pt-4">
       <h3 className="font-medium">Gemessen und berechnet</h3>
@@ -45,11 +46,16 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
           "Für einen Abgleich brauchen wir noch mehr Zählerstände, bisher rechnen wir überwiegend mit typischen Werten."
         )}
       </p>
+      <DayCurveView system={system} />
+      <h4 className="font-medium">Zwischen den Ablesungen</h4>
       <div className="relative overflow-x-auto">
         <table className="w-full text-xs sm:text-sm">
           <thead className="text-muted-foreground">
             <tr>
-              <th scope="col" className="py-1 text-left align-bottom font-normal">
+              <th
+                scope="col"
+                className="py-1 text-left align-bottom font-normal"
+              >
                 Zeitraum
               </th>
               <th scope="col" className={heading}>
@@ -70,7 +76,11 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
                   {day(period.start)} bis {day(period.end)}
                 </td>
                 <td className={cell}>{formatNumber(period.metered_kwh)}</td>
-                <td className={cell}>{formatNumber(period.computed_kwh)}</td>
+                <td className={cell}>
+                  {period.computed_kwh === null
+                    ? "folgt"
+                    : formatNumber(period.computed_kwh)}
+                </td>
                 <td className={cell}>
                   {deviation(period.metered_kwh, period.computed_kwh)}
                   {period.is_unusual && (
@@ -85,9 +95,10 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
         </table>
       </div>
       <p className="text-xs text-muted-foreground">
-        Werte in kWh. Das Wetter der letzten Tage folgt mit etwas Verzögerung.
-        „Auffällig“ heißt: viel weiter daneben als üblich, zum Beispiel durch
-        Schnee, einen Ausfall oder einen falsch abgelesenen Zähler. Wetterdaten:{" "}
+        Werte in kWh. Das Wetter der letzten Tage folgt nach etwa drei Tagen,
+        bis dahin steht dort „folgt“. „Auffällig“ heißt: viel weiter daneben als
+        üblich, zum Beispiel durch Schnee, einen Ausfall oder einen falsch
+        abgelesenen Zähler. Wetterdaten:{" "}
         <a
           href="https://open-meteo.com/"
           target="_blank"
@@ -115,5 +126,5 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
         </Button>
       )}
     </section>
-  )
+  );
 }
