@@ -8,15 +8,30 @@
 // You should NOT make any changes in this file as it will be overwritten.
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
+import { createFileRoute } from '@tanstack/react-router'
+
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MeineAnlageRouteImport } from './routes/meine-anlage'
+
+const DatenschutzLazyRouteImport = createFileRoute('/datenschutz')()
+const ImpressumLazyRouteImport = createFileRoute('/impressum')()
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DatenschutzLazyRoute = DatenschutzLazyRouteImport.update({
+  id: '/datenschutz',
+  path: '/datenschutz',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() => import('./routes/datenschutz.lazy').then((d) => d.Route))
+const ImpressumLazyRoute = ImpressumLazyRouteImport.update({
+  id: '/impressum',
+  path: '/impressum',
+  getParentRoute: () => rootRouteImport,
+} as any).lazy(() => import('./routes/impressum.lazy').then((d) => d.Route))
 const MeineAnlageRoute = MeineAnlageRouteImport.update({
   id: '/meine-anlage',
   path: '/meine-anlage',
@@ -26,27 +41,35 @@ const MeineAnlageRoute = MeineAnlageRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/meine-anlage': typeof MeineAnlageRoute
+  '/datenschutz': typeof DatenschutzLazyRoute
+  '/impressum': typeof ImpressumLazyRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/meine-anlage': typeof MeineAnlageRoute
+  '/datenschutz': typeof DatenschutzLazyRoute
+  '/impressum': typeof ImpressumLazyRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/meine-anlage': typeof MeineAnlageRoute
+  '/datenschutz': typeof DatenschutzLazyRoute
+  '/impressum': typeof ImpressumLazyRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/meine-anlage'
+  fullPaths: '/' | '/meine-anlage' | '/datenschutz' | '/impressum'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/meine-anlage'
-  id: '__root__' | '/' | '/meine-anlage'
+  to: '/' | '/meine-anlage' | '/datenschutz' | '/impressum'
+  id: '__root__' | '/' | '/meine-anlage' | '/datenschutz' | '/impressum'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   MeineAnlageRoute: typeof MeineAnlageRoute
+  DatenschutzLazyRoute: typeof DatenschutzLazyRoute
+  ImpressumLazyRoute: typeof ImpressumLazyRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -56,6 +79,20 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/datenschutz': {
+      id: '/datenschutz'
+      path: '/datenschutz'
+      fullPath: '/datenschutz'
+      preLoaderRoute: typeof DatenschutzLazyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/impressum': {
+      id: '/impressum'
+      path: '/impressum'
+      fullPath: '/impressum'
+      preLoaderRoute: typeof ImpressumLazyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/meine-anlage': {
@@ -71,6 +108,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   MeineAnlageRoute: MeineAnlageRoute,
+  DatenschutzLazyRoute: DatenschutzLazyRoute,
+  ImpressumLazyRoute: ImpressumLazyRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -19,6 +19,17 @@ energy and compares it with the metered one.
 A device can send readings itself with a key created on the page (see
 "Devices" in `../mein-sonnenstrom-api/README.md`).
 
+## Legal texts
+
+`/impressum` and `/datenschutz` show the Markdown files `/legal/impressum.md`
+and `/legal/datenschutz.md`. The repository only holds placeholders
+(`public/legal/`); a deployment mounts the operator's texts over that
+directory, e.g. from a ConfigMap, so they change without a new image. nginx
+serves them as `text/markdown`, revalidated on every request, and answers
+404 for a missing file instead of falling back to `index.html`.
+react-markdown renders them without raw HTML and loads only with these
+pages.
+
 ## Login
 
 The login belongs to the app's oauth2-proxy on the same host, not to this
