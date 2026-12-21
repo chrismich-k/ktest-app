@@ -17,4 +17,6 @@ ENV PATH="/app/.venv/bin:$PATH"
 # from the deployment
 USER nobody
 EXPOSE 8000
-CMD ["uvicorn", "mein_sonnenstrom.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+# no access log: its lines carry the client's IP address (privacy policy:
+# no access logs are kept); errors are still logged
+CMD ["uvicorn", "mein_sonnenstrom.api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*", "--no-access-log"]
