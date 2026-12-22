@@ -98,6 +98,18 @@ jobs:
       - name: ty check
         run: uv run --no-sync ty check
 
+      # -h: the server answers there only once its setup is complete
+      - name: Start Postgres for the tests
+        if: matrix.dir == 'mein-sonnenstrom-api'
+        run: |
+          docker run -d --name test-db -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_USER=app -e POSTGRES_PASSWORD=app postgres:18-alpine
+          timeout 60 sh -c 'until docker exec test-db pg_isready -h 127.0.0.1; do sleep 1; done'
+
+      - name: pytest
+        if: matrix.dir == 'mein-sonnenstrom-api'
+        run: uv run --no-sync --env-file .env.example pytest
+
       # the dbt manifest of dataware is prepared as in its Dockerfile
       - name: dg check defs
         if: startsWith(matrix.dir, 'dagster/')

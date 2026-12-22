@@ -196,3 +196,21 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 ```sh
 uv run ruff format && uv run ruff check && uv run ty check
 ```
+
+## Tests
+
+```sh
+uv run --env-file .env.example pytest
+```
+
+`tests/` sends requests to the whole app with a real Postgres; only Keycloak
+is replaced, by a signing key of the tests. They need the database server
+from the setup above and create a database of their own there for each run.
+For another server set `MEIN_SONNENSTROM_API_DATABASE_URL`; its user must be
+allowed to create databases.
+
+`test_access.py` checks that nobody gets at somebody else's PV system. It
+takes the endpoints from the app, so new ones are covered at once: they fail
+until they check the owner (`get_system`) and, if they need a body, have one
+in `BODIES`. New endpoints outside `/api/me` must be listed in
+`WITHOUT_LOGIN`.
