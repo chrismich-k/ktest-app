@@ -205,7 +205,10 @@ class History:
 
 
 HISTORY = {
-    Source.DAY_AHEAD: History(date(2024, 1, 19), timedelta(days=1), 90),
+    # what was forecast a day ahead exists for the whole of today already
+    # (it comes from yesterday's runs), so today's metered hours can be
+    # compared with it while the day goes on
+    Source.DAY_AHEAD: History(date(2024, 1, 19), timedelta(days=0), 90),
     Source.SATELLITE: History(date(1983, 1, 1), timedelta(days=3), 365),
 }
 FORECAST_DAYS = 7
