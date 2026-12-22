@@ -87,7 +87,7 @@ uv run --env-file .env python -m mein_sonnenstrom.api.update_weather
 | `source` | Content | Range |
 | --- | --- | --- |
 | `forecast` | newest forecast (DWD ICON) | next days |
-| `day_ahead` | what DWD ICON forecast a day ahead | since 2024 |
+| `day_ahead` | what DWD ICON forecast a day ahead | since 2024, up to today |
 | `satellite` | radiation from satellite images (CM SAF SARAH-3), air from ECMWF | up to 10 years |
 
 The two historical series start with the first reading of a production meter
