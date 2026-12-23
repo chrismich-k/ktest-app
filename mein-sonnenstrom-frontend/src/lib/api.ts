@@ -443,6 +443,10 @@ export const loginUrl = (returnTo: string) =>
 // oauth2-proxy also ends the Keycloak session (backend logout)
 export const logoutUrl = `/oauth2/sign_out?rd=${encodeURIComponent("/")}`;
 
+// ends the session first, then goes on to Keycloak, which asks for the
+// password again and deletes the login
+export const deleteLoginUrl = `/oauth2/sign_out?rd=${encodeURIComponent("/api/login-deletion")}`;
+
 // for the user: the API's own messages are English
 export function errorMessage(error: Error) {
   if (error instanceof ApiError) {

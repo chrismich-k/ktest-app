@@ -9,7 +9,7 @@ export function Account() {
   if (isPending || isError) return null
   if (!user) {
     return (
-      <a href={loginUrl(location.href)} className={buttonVariants({ size: 'sm' })}>
+      <a href={loginUrl(location.pathname)} className={buttonVariants({ size: 'sm' })}>
         Anmelden
       </a>
     )

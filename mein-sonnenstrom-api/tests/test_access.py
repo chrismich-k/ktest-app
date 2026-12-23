@@ -40,6 +40,8 @@ BODIES: dict[tuple[str, str], Any] = {
 WITHOUT_LOGIN = {
     ("GET", "/api/health"),
     ("GET", "/api/postal-codes/{postal_code}/municipalities"),
+    # only redirects to Keycloak
+    ("GET", "/api/login-deletion"),
     # needs a device key
     ("POST", "/api/device/meter-readings"),
 }

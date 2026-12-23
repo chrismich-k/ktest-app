@@ -16,6 +16,7 @@ from mein_sonnenstrom.api import (
     export,
     forecast,
     locations,
+    login_deletion,
     mastr_units,
     meter_readings,
     pv_systems,
@@ -56,5 +57,6 @@ me.include_router(mastr_units.router)
 me.include_router(export.router)
 api.include_router(locations.router)
 api.include_router(device.router)
+api.include_router(login_deletion.router)
 api.include_router(me)
 app.include_router(api)
