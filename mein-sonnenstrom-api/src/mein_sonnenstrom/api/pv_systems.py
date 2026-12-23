@@ -18,7 +18,7 @@ from pydantic import (
     computed_field,
     model_validator,
 )
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser, User
@@ -268,6 +268,14 @@ def create_system(
     session.add(system)
     session.commit()
     return system
+
+
+@router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+def delete_all_systems(user: CurrentUser, session: DbSession) -> None:
+    """Everything stored about the user: readings and device keys belong to
+    a PV system and go with it (ON DELETE CASCADE). The login stays."""
+    session.execute(delete(PvSystem).where(PvSystem.owner_sub == user.sub))
+    session.commit()
 
 
 @router.put("/{system_id}", response_model=SystemOut)
