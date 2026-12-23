@@ -170,6 +170,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET|POST /api/me/pv-systems`, `PUT|DELETE /api/me/pv-systems/{id}`: the
   user's PV systems with their arrays; somebody else's answer 404. `PUT`
   replaces the whole PV system: arrays missing in the list are deleted.
+- `DELETE /api/me/pv-systems`: deletes all of them with everything that
+  belongs to them, i.e. all data of the user. The login in Keycloak stays.
+  A new table about a user must refer to `pv_system` or be deleted here, too.
 - `GET|POST /api/me/pv-systems/{id}/meter-readings`,
   `DELETE /api/me/pv-systems/{id}/meter-readings/{reading_id}`: meter
   readings. `POST` takes a list and stores all or none (422 if a meter would

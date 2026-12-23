@@ -235,6 +235,14 @@ export function useDeletePvSystem(id: string) {
   });
 }
 
+// all data of the user; the login stays
+export function useDeleteAllData() {
+  return useMutation({
+    mutationFn: () => request<void>(pvSystems, "DELETE"),
+    ...useRefreshPvSystems(),
+  });
+}
+
 // those a postcode area covers, largest part first
 export function useMunicipalities(postalCode: string) {
   return useQuery({
