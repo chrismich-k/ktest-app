@@ -222,17 +222,37 @@ function between(before: ReadingRow, row: ReadingRow, meter: Meter) {
     : null
 }
 
+// Whether a reading belongs to the readings after it rather than to the row
+// before: devices that send every 15 minutes are not in step to the second.
+function isNearerToNext(
+  readings: MeterReading[],
+  index: number,
+  row: ReadingRow & { ms: number },
+) {
+  const ms = Date.parse(readings[index].read_at)
+  for (let i = index + 1; i < readings.length; i++) {
+    if (Date.parse(readings[i].read_at) - ms >= ms - row.ms) return false
+    if (row[readings[i].meter]) return true
+  }
+  return false
+}
+
 // Readings of all meters side by side, in the order of their times.
 export function readingRows(readings: MeterReading[]): ReadingRow[] {
   const rows: (ReadingRow & { ms: number })[] = []
   const last: Partial<Record<Meter, MeterReading>> = {}
-  for (const reading of readings) {
+  readings.forEach((reading, index) => {
     const { meter } = reading
     const before = last[meter]
     last[meter] = reading
     const ms = Date.parse(reading.read_at)
     let row = rows.at(-1)
-    if (!row || row[meter] || ms - row.ms > SAME_TIME_MS) {
+    if (
+      !row ||
+      row[meter] ||
+      ms - row.ms > SAME_TIME_MS ||
+      isNearerToNext(readings, index, row)
+    ) {
       row = { ms, at: toLocalTime(new Date(ms)), selfConsumption: null, consumption: null }
       rows.push(row)
     }
@@ -240,7 +260,7 @@ export function readingRows(readings: MeterReading[]): ReadingRow[] {
       reading,
       energy: before ? reading.energy_kwh - before.energy_kwh : null,
     }
-  }
+  })
 
   let lastBoth: ReadingRow | undefined
   let lastAll: ReadingRow | undefined
