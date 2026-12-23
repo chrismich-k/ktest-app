@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from "react"
-import { Download, Trash2 } from "lucide-react"
+import { Download, Trash2, UserX } from "lucide-react"
 import { Field } from "@/components/pv-systems/field"
-import { Button } from "@/components/ui/button"
+import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Card,
   CardContent,
@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import {
+  deleteLoginUrl,
   errorMessage,
   useDeleteAllData,
   useExport,
@@ -50,7 +51,7 @@ function DeleteForm({ onDone }: { onDone: (deleted: boolean) => void }) {
         deine Daten vorher herunter, wenn du sie behalten möchtest.
       </p>
       <p>
-        Dein Login bleibt bestehen. Aus den Sicherungen verschwinden die Daten
+        Dein Login bleibt bestehen, du kannst ihn danach auch löschen. Aus den Sicherungen verschwinden die Daten
         nach etwa einem Monat.
       </p>
       <Field
@@ -139,6 +140,23 @@ export function YourData() {
           <p role="status" className="text-sm">
             Deine Daten sind gelöscht.
           </p>
+        )}
+        {/* Only without data: Keycloak knows nothing about it, and nobody
+            could delete it later. */}
+        {systems?.length === 0 && (
+          <div className="space-y-2 border-t pt-3 text-sm">
+            <p>
+              Du brauchst auch deinen Login nicht mehr? Du wirst abgemeldet,
+              meldest dich zur Sicherheit noch einmal an und bestätigst dann
+              das Löschen.
+            </p>
+            <a
+              href={deleteLoginUrl}
+              className={buttonVariants({ size: "sm", variant: "ghost" })}
+            >
+              <UserX aria-hidden="true" /> Login löschen
+            </a>
+          </div>
         )}
       </CardContent>
     </Card>

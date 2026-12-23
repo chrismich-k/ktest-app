@@ -28,7 +28,7 @@ export function MeineAnlage() {
           </CardDescription>
         </CardHeader>
         <CardFooter>
-          <a href={loginUrl(location.href)} className={buttonVariants()}>
+          <a href={loginUrl(location.pathname)} className={buttonVariants()}>
             Anmelden oder registrieren
           </a>
         </CardFooter>

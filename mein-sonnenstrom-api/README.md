@@ -189,6 +189,10 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   the newest such day
 - `GET|POST|DELETE /api/me/pv-systems/{id}/device-key`: when the key was
   created and last used; `POST` creates a new one instead of the old
+- `GET /api/login-deletion`: redirects to Keycloak, where users delete their
+  login (`login_deletion.py`). The realm needs the action `delete_account`,
+  the role `delete-account` of the client `account` for its users, and
+  `<origin>/meine-anlage` as a redirect URI of the client.
 - `GET /api/me/export`: everything stored about the user as a ZIP, see
   `export.py`: JSON with all data and a CSV file per meter, which the page
   can import again. New columns about a user belong in there, too.
