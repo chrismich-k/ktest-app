@@ -18,6 +18,7 @@ import {
   parseEnergy,
   parseReadings,
   toLocalTime,
+  toTimestamp,
 } from "@/lib/meter-readings"
 
 type Props = {
@@ -141,6 +142,10 @@ export function MeterReadingForm({ system, stored, onDone }: Props) {
   )
 }
 
+// characters, about 3,000 lines: a text field with a year of readings every
+// 15 minutes blocks the browser
+const MAX_TEXT_SHOWN = 100_000
+
 // many readings of one meter, pasted or from a text file
 export function MeterReadingImport({ system, stored, onDone }: Props) {
   const id = useId()
@@ -153,7 +158,10 @@ export function MeterReadingImport({ system, stored, onDone }: Props) {
   const check = checkReadings(stored, parsed.readings, system.gross_power_kwp)
   const problems = [...parsed.problems, ...check.problems]
   const count = parsed.readings.length - check.unchanged
-  const times = parsed.readings.map((reading) => reading.read_at).sort()
+  const times = parsed.readings
+    .map((reading) => toTimestamp(reading.read_at))
+    .sort((a, b) => a - b)
+    .map((time) => toLocalTime(new Date(time)))
 
   function change(value: string) {
     setText(value)
@@ -201,21 +209,30 @@ export function MeterReadingImport({ system, stored, onDone }: Props) {
         )}
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor={`${id}-text`}>oder hier einfügen</Label>
-        <textarea
-          id={`${id}-text`}
-          value={text}
-          rows={8}
-          spellCheck={false}
-          aria-describedby={`${id}-hint`}
-          placeholder={"01.10.2026\t10:53\t12.345,6"}
-          className="w-full rounded-lg border border-input bg-background px-2.5 py-1 font-mono text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
-          onChange={(event) => change(event.target.value)}
-        />
-        <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-          Je Zeile Datum, Uhrzeit (freiwillig) und Zählerstand in kWh. Ohne
-          Uhrzeit gilt 0 Uhr.
-        </p>
+        {text.length > MAX_TEXT_SHOWN ? (
+          <p className="text-xs text-muted-foreground">
+            Der Text ist zu lang, um ihn hier anzuzeigen.
+          </p>
+        ) : (
+          <>
+            <Label htmlFor={`${id}-text`}>oder hier einfügen</Label>
+            <textarea
+              id={`${id}-text`}
+              value={text}
+              rows={8}
+              spellCheck={false}
+              aria-describedby={`${id}-hint`}
+              placeholder={"01.10.2026\t10:53\t12.345,6"}
+              className="w-full rounded-lg border border-input bg-background px-2.5 py-1 font-mono text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm"
+              onChange={(event) => change(event.target.value)}
+            />
+            <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+              Je Zeile Datum, Uhrzeit (freiwillig) und Zählerstand in kWh. Ohne
+              Uhrzeit gilt 0 Uhr. Auch die CSV-Dateien aus „Deine Daten“
+              passen.
+            </p>
+          </>
+        )}
       </div>
       <Notes notes={problems} problem />
       <Notes notes={check.warnings} />

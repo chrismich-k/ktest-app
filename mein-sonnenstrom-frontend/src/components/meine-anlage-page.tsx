@@ -8,6 +8,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { PvSystemList } from '@/components/pv-systems/pv-system-list'
+import { YourData } from '@/components/your-data'
 import { errorMessage, loginUrl, useMe } from '@/lib/api'
 
 export function MeineAnlage() {
@@ -39,6 +40,7 @@ export function MeineAnlage() {
     <div className="max-w-2xl space-y-4">
       <h1 className="text-2xl font-bold">Meine Anlage</h1>
       <PvSystemList />
+      <YourData />
     </div>
   )
 }

@@ -186,6 +186,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   the newest such day
 - `GET|POST|DELETE /api/me/pv-systems/{id}/device-key`: when the key was
   created and last used; `POST` creates a new one instead of the old
+- `GET /api/me/export`: everything stored about the user as a ZIP, see
+  `export.py`: JSON with all data and a CSV file per meter, which the page
+  can import again. New columns about a user belong in there, too.
 - `POST /api/device/meter-readings`: readings sent by a device
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
