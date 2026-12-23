@@ -13,6 +13,7 @@ from mein_sonnenstrom.api import (
     day_curve,
     device,
     device_keys,
+    export,
     forecast,
     locations,
     mastr_units,
@@ -52,6 +53,7 @@ me.include_router(forecast.router)
 me.include_router(comparison.router)
 me.include_router(day_curve.router)
 me.include_router(mastr_units.router)
+me.include_router(export.router)
 api.include_router(locations.router)
 api.include_router(device.router)
 api.include_router(me)

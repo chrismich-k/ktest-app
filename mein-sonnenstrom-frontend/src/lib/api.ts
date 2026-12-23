@@ -149,11 +149,11 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(
+async function send(
   path: string,
   method = "GET",
   body?: unknown,
-): Promise<T> {
+): Promise<Response> {
   const response = await fetch(path, {
     method,
     headers: body === undefined ? {} : { "Content-Type": "application/json" },
@@ -169,6 +169,15 @@ async function request<T>(
         : `${response.status} ${response.statusText}`,
     );
   }
+  return response;
+}
+
+async function request<T>(
+  path: string,
+  method?: string,
+  body?: unknown,
+): Promise<T> {
+  const response = await send(path, method, body);
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
@@ -309,14 +318,20 @@ function useRefreshMeterReadings(systemId: string) {
 }
 
 // stores all readings or none; those already stored are skipped
+// the API takes at most 20,000 at once, about 7 months of a device that
+// sends every 15 minutes
+const READINGS_PER_REQUEST = 20_000;
+
+// If a later part fails, the earlier ones stay stored; importing the same
+// file again skips them.
 export function useAddMeterReadings(systemId: string) {
   return useMutation({
-    mutationFn: (readings: MeterReadingInput[]) =>
-      request<{ added: number; unchanged: number }>(
-        meterReadings(systemId),
-        "POST",
-        { readings },
-      ),
+    mutationFn: async (readings: MeterReadingInput[]) => {
+      for (let i = 0; i < readings.length; i += READINGS_PER_REQUEST)
+        await request(meterReadings(systemId), "POST", {
+          readings: readings.slice(i, i + READINGS_PER_REQUEST),
+        });
+    },
     ...useRefreshMeterReadings(systemId),
   });
 }
@@ -326,6 +341,19 @@ export function useDeleteMeterReading(systemId: string) {
     mutationFn: (id: string) =>
       request<void>(`${meterReadings(systemId)}/${id}`, "DELETE"),
     ...useRefreshMeterReadings(systemId),
+  });
+}
+
+// everything stored about the user, as a ZIP file for the browser to save
+export function useExport() {
+  return useMutation({
+    mutationFn: async () => {
+      const response = await send("/api/me/export");
+      const name = /filename="([^"]+)"/.exec(
+        response.headers.get("Content-Disposition") ?? "",
+      )?.[1];
+      return { file: await response.blob(), name: name ?? "export.zip" };
+    },
   });
 }
 

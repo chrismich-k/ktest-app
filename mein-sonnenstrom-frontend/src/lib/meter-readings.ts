@@ -17,6 +17,17 @@ const berlin = new Intl.DateTimeFormat("sv-SE", {
 
 export const toLocalTime = (date: Date) => berlin.format(date).replace(" ", "T")
 
+// "2026-10-01T10:53:00+02:00", or without an offset German local time. In
+// the hour that comes twice when summer time ends that is the first one, as
+// in the API.
+export function toTimestamp(time: string): number {
+  if (/(Z|[+-]\d{2}:\d{2})$/.test(time)) return Date.parse(time)
+  const summer = Date.parse(`${time}+02:00`)
+  return toLocalTime(new Date(summer)) === time
+    ? summer
+    : Date.parse(`${time}+01:00`)
+}
+
 // without seconds, and without the time if it is midnight
 export function formatTime(localTime: string) {
   const [date, time] = localTime.split("T")
@@ -25,8 +36,7 @@ export function formatTime(localTime: string) {
     : `${formatDate(date)}, ${time.slice(0, 5)}`
 }
 
-const days = (from: string, to: string) =>
-  (Date.parse(`${to}Z`) - Date.parse(`${from}Z`)) / 86_400_000
+const DAY_MS = 86_400_000
 
 // "71.768,8", "71768,8" or "71768.8". A dot before exactly three digits
 // separates thousands: meters rarely show three decimals.
@@ -57,7 +67,24 @@ function parseTime(input: string): string | null {
   return match && `${match[1].padStart(2, "0")}:${match[2]}:${match[3] ?? "00"}`
 }
 
-// Reads lines of date, optional time and reading, separated by tabs,
+// A line of the export: time with an offset and reading. Here a dot is always
+// a decimal point.
+const EXPORTED =
+  /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)(Z|[+-]\d{2}:\d{2})\s*[,;\s]\s*(\d+(?:[.,]\d+)?)$/
+
+function parseExported(line: string) {
+  const match = EXPORTED.exec(line.replaceAll('"', "").trim())
+  const date = match && parseDate(match[1])
+  const time = match && parseTime(match[2])
+  return date && time
+    ? {
+        read_at: `${date}T${time}${match[3]}`,
+        energy: Number(match[4].replace(",", ".")),
+      }
+    : null
+}
+
+// Reads the export, or lines of date, optional time and reading, separated by tabs,
 // semicolons or spaces, as copied from a spreadsheet. A first line without
 // any digits is a heading.
 export function parseReadings(
@@ -66,7 +93,18 @@ export function parseReadings(
 ): { readings: MeterReadingInput[]; problems: string[] } {
   const readings: MeterReadingInput[] = []
   const problems: string[] = []
+  const add = (read_at: string, energy: number) =>
+    readings.push({
+      meter,
+      read_at,
+      energy_kwh: Math.round(energy * 1000) / 1000,
+    })
   text.split(/\r?\n/).forEach((line, index) => {
+    const exported = parseExported(line)
+    if (exported) {
+      add(exported.read_at, exported.energy)
+      return
+    }
     const cells = line
       .replace(/^\uFEFF/, "")
       .replaceAll('"', "")
@@ -88,12 +126,7 @@ export function parseReadings(
               ? `„${cells[cells.length - 1]}“ ist kein Zählerstand`
               : null
     if (wrong) problems.push(`Zeile ${index + 1}: ${wrong}.`)
-    else
-      readings.push({
-        meter,
-        read_at: `${date}T${time}`,
-        energy_kwh: Math.round(energy! * 1000) / 1000,
-      })
+    else add(`${date}T${time}`, energy!)
   })
   return { readings, problems }
 }
@@ -111,40 +144,41 @@ export function checkReadings(
   const problems: string[] = []
   const warnings: string[] = []
   let unchanged = 0
-  const now = toLocalTime(new Date())
+  const now = Date.now()
+  const format = (at: number) => formatTime(toLocalTime(new Date(at)))
 
   for (const meter of ["production", "feed_in"] as const) {
-    const states = new Map<string, { energy: number; isNew: boolean }>()
+    const states = new Map<number, { energy: number; isNew: boolean }>()
     for (const reading of stored)
       if (reading.meter === meter)
-        states.set(toLocalTime(new Date(reading.read_at)), {
+        states.set(Date.parse(reading.read_at), {
           energy: reading.energy_kwh,
           isNew: false,
         })
     for (const { read_at, energy_kwh, ...reading } of added) {
       if (reading.meter !== meter) continue
-      const known = states.get(read_at)
-      if (read_at > now)
-        problems.push(`${formatTime(read_at)} liegt in der Zukunft.`)
+      const at = toTimestamp(read_at)
+      const known = states.get(at)
+      if (at > now) problems.push(`${format(at)} liegt in der Zukunft.`)
       else if (read_at < "1990")
-        problems.push(`${formatTime(read_at)} liegt zu weit zurück.`)
+        problems.push(`${format(at)} liegt zu weit zurück.`)
       else if (known === undefined)
-        states.set(read_at, { energy: energy_kwh, isNew: true })
+        states.set(at, { energy: energy_kwh, isNew: true })
       else if (known.energy === energy_kwh) unchanged += 1
       else
         problems.push(
-          `${formatTime(read_at)}: ${formatNumber(energy_kwh)} kWh, aber für diesen Zeitpunkt gibt es schon ${formatNumber(known.energy)} kWh.`,
+          `${format(at)}: ${formatNumber(energy_kwh)} kWh, aber für diesen Zeitpunkt gibt es schon ${formatNumber(known.energy)} kWh.`,
         )
     }
 
-    const ordered = [...states].sort(([a], [b]) => (a < b ? -1 : 1))
+    const ordered = [...states].sort(([a], [b]) => a - b)
     ordered.forEach(([at, state], index) => {
       if (index === 0) return
       const [beforeAt, before] = ordered[index - 1]
       if (!state.isNew && !before.isNew) return
-      const pair = `${formatTime(beforeAt)}: ${formatNumber(before.energy)} kWh, ${formatTime(at)}: ${formatNumber(state.energy)} kWh`
+      const pair = `${format(beforeAt)}: ${formatNumber(before.energy)} kWh, ${format(at)}: ${formatNumber(state.energy)} kWh`
       const energy = state.energy - before.energy
-      const limit = MAX_DAILY_YIELD * peakPower * (days(beforeAt, at) + 1)
+      const limit = MAX_DAILY_YIELD * peakPower * ((at - beforeAt) / DAY_MS + 1)
       if (energy < 0)
         problems.push(
           `${pair}. Ein Zähler läuft nicht rückwärts, stimmen Datum und Wert?`,
