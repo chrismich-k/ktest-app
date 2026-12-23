@@ -14,6 +14,7 @@ import { formatNumber } from "@/lib/format"
 import {
   checkReadings,
   formatTime,
+  METERS,
   meterName,
   parseEnergy,
   parseReadings,
@@ -51,17 +52,21 @@ function Notes({ notes, problem }: { notes: string[]; problem?: boolean }) {
   )
 }
 
-// one point in time, both meters
+// one point in time, all meters
 export function MeterReadingForm({ system, stored, onDone }: Props) {
   const [at, setAt] = useState(() => toLocalTime(new Date()).slice(0, 16))
-  const [values, setValues] = useState({ production: "", feed_in: "" })
+  const [values, setValues] = useState({
+    production: "",
+    feed_in: "",
+    grid_import: "",
+  })
   const [submitted, setSubmitted] = useState(false)
   const add = useAddMeterReadings(system.id)
 
   const errors: Partial<Record<Meter | "at", string>> = {}
   const readings: MeterReadingInput[] = []
   if (at === "") errors.at = "Bitte gib Datum und Uhrzeit ein."
-  for (const meter of ["production", "feed_in"] as const) {
+  for (const meter of METERS) {
     if (values[meter].trim() === "") continue
     const energy = parseEnergy(values[meter])
     if (energy === null)
@@ -74,7 +79,7 @@ export function MeterReadingForm({ system, stored, onDone }: Props) {
         energy_kwh: Math.round(energy * 1000) / 1000,
       })
   }
-  if (values.production.trim() === "" && values.feed_in.trim() === "")
+  if (METERS.every((meter) => values[meter].trim() === ""))
     errors.production = "Bitte gib mindestens einen Zählerstand ein."
 
   const isValid = Object.keys(errors).length === 0
@@ -96,7 +101,7 @@ export function MeterReadingForm({ system, stored, onDone }: Props) {
       noValidate
       className="space-y-3 rounded-lg border bg-muted/40 p-3"
     >
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field
           label="Zeitpunkt"
           type="datetime-local"
@@ -121,6 +126,15 @@ export function MeterReadingForm({ system, stored, onDone }: Props) {
           autoComplete="off"
           hint="freiwillig, Stand des Zählers"
           onValue={(feed_in) => setValues({ ...values, feed_in })}
+        />
+        <Field
+          label="Netzbezug (kWh)"
+          value={values.grid_import}
+          error={shown.grid_import}
+          inputMode="decimal"
+          autoComplete="off"
+          hint="freiwillig, Stand des Zählers"
+          onValue={(grid_import) => setValues({ ...values, grid_import })}
         />
       </div>
       {submitted && <Notes notes={check.problems} problem />}
@@ -173,7 +187,7 @@ export function MeterReadingImport({ system, stored, onDone }: Props) {
     <div className="space-y-3 rounded-lg border bg-muted/40 p-3">
       <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
         <legend className="mb-1 font-medium">Welcher Zähler?</legend>
-        {(["production", "feed_in"] as const).map((value) => (
+        {METERS.map((value) => (
           <label key={value} className="flex items-center gap-2">
             <input
               type="radio"

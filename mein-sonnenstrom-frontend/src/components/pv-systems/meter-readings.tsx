@@ -16,6 +16,7 @@ import {
 import { formatNumber } from "@/lib/format"
 import {
   formatTime,
+  METERS,
   meterName,
   readingRows,
   type ReadingRow,
@@ -74,10 +75,10 @@ function DeleteRow({
   const remove = useDeleteMeterReading(systemId)
   return (
     <tr>
-      <td colSpan={5} className="py-2">
+      <td colSpan={7} className="py-2">
         <div className="flex flex-wrap items-center gap-2">
           <span>{formatTime(row.at)} endgültig löschen:</span>
-          {(["production", "feed_in"] as const).map((meter) => {
+          {METERS.map((meter) => {
             const state = row[meter]
             return (
               state && (
@@ -118,6 +119,8 @@ function ReadingTable({
 }) {
   const [all, setAll] = useState(false)
   const [deleting, setDeleting] = useState<string>()
+  // two more columns only for those who have this meter
+  const hasImport = rows.some((row) => row.grid_import)
   const newestFirst = rows.toReversed()
   const shown = all ? newestFirst : newestFirst.slice(0, SHOWN)
   const heading = "py-1 pl-1.5 text-right align-bottom font-normal sm:pl-3"
@@ -140,6 +143,16 @@ function ReadingTable({
               <th scope="col" className={heading}>
                 Eigen&shy;verbrauch
               </th>
+              {hasImport && (
+                <>
+                  <th scope="col" className={heading}>
+                    Netz&shy;bezug
+                  </th>
+                  <th scope="col" className={heading}>
+                    Verbrauch
+                  </th>
+                </>
+              )}
               <th>
                 <span className="sr-only">Löschen</span>
               </th>
@@ -147,7 +160,7 @@ function ReadingTable({
           </thead>
           <tbody className="divide-y border-t">
             {shown.map((row) => {
-              const key = (row.production ?? row.feed_in)!.reading.id
+              const key = (row.production ?? row.feed_in ?? row.grid_import)!.reading.id
               return deleting === key ? (
                 <DeleteRow
                   key={key}
@@ -167,6 +180,18 @@ function ReadingTable({
                   <td className={cell}>
                     <SelfConsumption value={row.selfConsumption} />
                   </td>
+                  {hasImport && (
+                    <>
+                      <td className={cell}>
+                        <State state={row.grid_import} />
+                      </td>
+                      <td className={cell}>
+                        {row.consumption === null
+                          ? "–"
+                          : formatEnergy(Math.max(0, row.consumption))}
+                      </td>
+                    </>
+                  )}
                   <td className="py-1 text-right align-top sm:pl-1">
                     <Button
                       variant="ghost"
@@ -186,8 +211,10 @@ function ReadingTable({
       <p className="text-xs text-muted-foreground">
         Alle Werte in kWh, darunter jeweils der Zuwachs seit der vorigen
         Ablesung. Eigenverbrauch ist, was seit der letzten gemeinsamen Ablesung
-        beider Zähler erzeugt, aber nicht eingespeist wurde. An Tagen mit
-        vielen Ablesungen steht hier nur die erste.
+        von Erzeugung und Einspeisung erzeugt, aber nicht eingespeist wurde.
+        {hasImport &&
+          " Verbrauch ist Eigenverbrauch und Netzbezug zusammen, seit der letzten Ablesung aller drei Zähler."}{" "}
+        An Tagen mit vielen Ablesungen steht hier nur die erste.
       </p>
       {rows.length > SHOWN && (
         <Button variant="ghost" size="sm" onClick={() => setAll(!all)}>
@@ -231,7 +258,7 @@ export function MeterReadings({ system }: { system: PvSystem }) {
                 size="sm"
                 onClick={() => setMode("device")}
               >
-                <Router aria-hidden="true" /> Gerät anbinden
+                <Router aria-hidden="true" /> Geräte anbinden
               </Button>
             </div>
           )}

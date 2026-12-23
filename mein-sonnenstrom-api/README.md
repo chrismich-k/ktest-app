@@ -48,8 +48,10 @@ add columns, and drop old ones in a later release.
 ## Devices
 
 A device, e.g. a script that reads a data logger, can send readings itself.
-The owner creates a key for the PV system on the page; it is shown once, only
-its hash is stored, and it can only add readings to this PV system.
+The owner creates a key for each device of the PV system on the page; it is
+shown once, only its hash is stored, and it can only add readings to this PV
+system. `meter` is `production`, `feed_in` (OBIS 2.8.0 of the electricity
+meter) or `grid_import` (1.8.0).
 
 ```sh
 curl https://<host>/api/device/meter-readings \
@@ -60,7 +62,7 @@ curl https://<host>/api/device/meter-readings \
 
 The answer counts `added`, `unchanged` (already stored) and `rejected`
 readings. Rejected ones would let the meter run backwards or need more power
-than the modules have; unlike an import on the page, they do not stop the
+than the modules have (grid import: than a house connection has); unlike an import on the page, they do not stop the
 others. So a device can simply send everything it is not sure about again.
 
 On days with many readings only the first one is shown and used for the
@@ -187,8 +189,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   hour of a day with many readings (from a device), computed with the
   weather that came and with the forecast of the day before; without `day`
   the newest such day
-- `GET|POST|DELETE /api/me/pv-systems/{id}/device-key`: when the key was
-  created and last used; `POST` creates a new one instead of the old
+- `GET|POST /api/me/pv-systems/{id}/device-keys`,
+  `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
+  and when they were created and last used; only `POST` answers with the key
 - `GET /api/login-deletion`: redirects to Keycloak, where users delete their
   login (`login_deletion.py`). The realm needs the action `delete_account`,
   the role `delete-account` of the client `account` for its users, and

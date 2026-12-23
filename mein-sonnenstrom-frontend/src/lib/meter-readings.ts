@@ -4,7 +4,10 @@ import { formatDate, formatNumber } from "@/lib/format"
 export const meterName: Record<Meter, string> = {
   production: "Erzeugung",
   feed_in: "Einspeisung",
+  grid_import: "Netzbezug",
 }
+
+export const METERS = ["production", "feed_in", "grid_import"] as const
 
 // Times are handled as German local time, "yyyy-mm-ddThh:mm:ss", whatever
 // the time zone of the browser: this is what people read off their clock.
@@ -147,7 +150,7 @@ export function checkReadings(
   const now = Date.now()
   const format = (at: number) => formatTime(toLocalTime(new Date(at)))
 
-  for (const meter of ["production", "feed_in"] as const) {
+  for (const meter of METERS) {
     const states = new Map<number, { energy: number; isNew: boolean }>()
     for (const reading of stored)
       if (reading.meter === meter)
@@ -183,7 +186,7 @@ export function checkReadings(
         problems.push(
           `${pair}. Ein Zähler läuft nicht rückwärts, stimmen Datum und Wert?`,
         )
-      else if (peakPower > 0 && energy > limit)
+      else if (meter !== "grid_import" && peakPower > 0 && energy > limit)
         warnings.push(
           `${pair}. Das ist mehr, als die Anlage in dieser Zeit liefern kann.`,
         )
@@ -201,18 +204,28 @@ export type ReadingRow = {
   at: string // local time
   production?: State
   feed_in?: State
+  grid_import?: State
   // what was not fed in since the last row with both meters
   selfConsumption: { energy: number; share: number | null } | null
+  // of the household, since the last row with all meters
+  consumption: number | null
 }
 
-// Both meters are rarely read in the same second.
+// The meters are rarely read in the same second.
 const SAME_TIME_MS = 15 * 60_000
 
-// Readings of both meters side by side, in the order of their times.
+// Energy between the readings of a meter in two rows.
+function between(before: ReadingRow, row: ReadingRow, meter: Meter) {
+  const [first, last] = [before[meter], row[meter]]
+  return first && last
+    ? last.reading.energy_kwh - first.reading.energy_kwh
+    : null
+}
+
+// Readings of all meters side by side, in the order of their times.
 export function readingRows(readings: MeterReading[]): ReadingRow[] {
   const rows: (ReadingRow & { ms: number })[] = []
   const last: Partial<Record<Meter, MeterReading>> = {}
-  let lastBoth: ReadingRow | undefined
   for (const reading of readings) {
     const { meter } = reading
     const before = last[meter]
@@ -220,26 +233,35 @@ export function readingRows(readings: MeterReading[]): ReadingRow[] {
     const ms = Date.parse(reading.read_at)
     let row = rows.at(-1)
     if (!row || row[meter] || ms - row.ms > SAME_TIME_MS) {
-      row = { ms, at: toLocalTime(new Date(ms)), selfConsumption: null }
+      row = { ms, at: toLocalTime(new Date(ms)), selfConsumption: null, consumption: null }
       rows.push(row)
     }
     row[meter] = {
       reading,
       energy: before ? reading.energy_kwh - before.energy_kwh : null,
     }
+  }
+
+  let lastBoth: ReadingRow | undefined
+  let lastAll: ReadingRow | undefined
+  for (const row of rows) {
     if (!row.production || !row.feed_in) continue
-    if (lastBoth?.production && lastBoth.feed_in) {
-      const produced =
-        row.production.reading.energy_kwh -
-        lastBoth.production.reading.energy_kwh
-      const fedIn =
-        row.feed_in.reading.energy_kwh - lastBoth.feed_in.reading.energy_kwh
+    if (lastBoth) {
+      const produced = between(lastBoth, row, "production")!
+      const energy = produced - between(lastBoth, row, "feed_in")!
       row.selfConsumption = {
-        energy: produced - fedIn,
-        share: produced > 0 ? (produced - fedIn) / produced : null,
+        energy,
+        share: produced > 0 ? energy / produced : null,
       }
     }
     lastBoth = row
+    if (!row.grid_import) continue
+    if (lastAll)
+      row.consumption =
+        between(lastAll, row, "production")! -
+        between(lastAll, row, "feed_in")! +
+        between(lastAll, row, "grid_import")!
+    lastAll = row
   }
   return rows
 }

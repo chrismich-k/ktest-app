@@ -176,6 +176,8 @@ class Meter(StrEnum):
     PRODUCTION = "production"
     # the part of it that went into the grid
     FEED_IN = "feed_in"
+    # what the household took from the grid
+    GRID_IMPORT = "grid_import"
 
 
 class MeterReading(Base):
@@ -183,7 +185,9 @@ class MeterReading(Base):
 
     __tablename__ = "meter_reading"
     __table_args__ = (
-        CheckConstraint("meter IN ('production', 'feed_in')", name="meter"),
+        CheckConstraint(
+            "meter IN ('production', 'feed_in', 'grid_import')", name="meter"
+        ),
         CheckConstraint("energy_kwh >= 0", name="energy"),
         # also the index for reading a PV system's meters in order
         UniqueConstraint("pv_system_id", "meter", "read_at"),
@@ -210,10 +214,14 @@ class DeviceKey(Base):
 
     __tablename__ = "device_key"
 
-    # one key per PV system
-    pv_system_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("pv_system.id", ondelete="CASCADE"), primary_key=True
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
     )
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE"), index=True
+    )
+    # which device it is, as the owner calls it
+    name: Mapped[str] = mapped_column(server_default="Gerät")
     # SHA-256, hexadecimal
     key_hash: Mapped[str] = mapped_column(unique=True)
     created_at: Mapped[datetime] = mapped_column(

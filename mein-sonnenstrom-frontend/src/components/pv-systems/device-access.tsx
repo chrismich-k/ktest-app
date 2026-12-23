@@ -1,12 +1,14 @@
-import { useState } from "react"
-import { Copy, KeyRound } from "lucide-react"
+import { useState, type SubmitEvent } from "react"
+import { Copy, KeyRound, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/pv-systems/field"
 import {
   deviceUrl,
   errorMessage,
   useCreateDeviceKey,
   useDeleteDeviceKey,
-  useDeviceKey,
+  useDeviceKeys,
+  type DeviceKey,
 } from "@/lib/api"
 
 const time = (text: string) =>
@@ -42,7 +44,64 @@ function Value({ label, value }: { label: string; value: string }) {
   )
 }
 
-// key for a device that sends meter readings by itself
+function KeyRow({ systemId, item }: { systemId: string; item: DeviceKey }) {
+  const remove = useDeleteDeviceKey(systemId)
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <li className="space-y-2 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium break-words">{item.name}</p>
+          <p className="text-xs text-muted-foreground">
+            Schlüssel vom {time(item.created_at)},{" "}
+            {item.last_used_at
+              ? `zuletzt benutzt am ${time(item.last_used_at)}`
+              : "noch nicht benutzt"}
+          </p>
+        </div>
+        {!confirming && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Schlüssel „${item.name}“ löschen`}
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+      {confirming && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Das Gerät kann dann nicht mehr senden.</span>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate(item.id)}
+          >
+            Löschen
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirming(false)}
+          >
+            Abbrechen
+          </Button>
+        </div>
+      )}
+      {remove.isError && (
+        <p role="alert" className="text-destructive">
+          {errorMessage(remove.error)}
+        </p>
+      )}
+    </li>
+  )
+}
+
+const MAX_KEYS = 10 // as in the API
+
+// keys for devices that send meter readings by themselves
 export function DeviceAccess({
   systemId,
   onDone,
@@ -50,112 +109,82 @@ export function DeviceAccess({
   systemId: string
   onDone: () => void
 }) {
-  const { data: current, isPending, error } = useDeviceKey(systemId)
+  const { data: keys, isPending, error } = useDeviceKeys(systemId)
   const create = useCreateDeviceKey(systemId)
-  const remove = useDeleteDeviceKey(systemId)
-  const [confirming, setConfirming] = useState<"replace" | "delete">()
-  const failed = error ?? create.error ?? remove.error
-  const isBusy = create.isPending || remove.isPending
+  const [name, setName] = useState("")
+  const [submitted, setSubmitted] = useState(false)
+  const failed = error ?? create.error
+  // not any more once it is deleted
+  const created = keys?.find((key) => key.id === create.data?.id)
 
-  function createKey() {
-    setConfirming(undefined)
-    create.mutate()
+  function submit(event: SubmitEvent) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (name.trim() === "") return
+    create.mutate(name.trim(), {
+      onSuccess: () => {
+        setName("")
+        setSubmitted(false)
+      },
+    })
   }
 
   return (
     <div className="space-y-3 rounded-lg border bg-muted/40 p-3">
       <div>
-        <h4 className="font-medium">Gerät anbinden</h4>
+        <h4 className="font-medium">Geräte anbinden</h4>
         <p className="text-muted-foreground">
           Mit einem Schlüssel kann ein Gerät oder Skript Zählerstände selbst
           senden. Er gilt nur für diese Anlage und kann nur Zählerstände
-          hinzufügen.
+          hinzufügen. Gib jedem Gerät einen eigenen.
         </p>
       </div>
       {isPending && <p className="text-muted-foreground">Lade …</p>}
-      {create.data && current && (
+      {created && create.data && (
         <div className="space-y-2">
           <p className="font-medium">
-            Kopiere den Schlüssel jetzt, er wird nur dieses eine Mal angezeigt.
+            Kopiere den Schlüssel für „{created.name}“ jetzt, er wird nur dieses
+            eine Mal angezeigt.
           </p>
           <Value key={create.data.key} label="Schlüssel" value={create.data.key} />
           <Value label="Adresse" value={deviceUrl()} />
         </div>
       )}
-      {current && (
-        <p>
-          Schlüssel vom {time(current.created_at)},{" "}
-          {current.last_used_at
-            ? `zuletzt benutzt am ${time(current.last_used_at)}`
-            : "noch nicht benutzt"}
-          .
-        </p>
+      {keys && keys.length > 0 && (
+        <ul className="divide-y border-y">
+          {keys.map((item) => (
+            <KeyRow key={item.id} systemId={systemId} item={item} />
+          ))}
+        </ul>
+      )}
+      {keys && keys.length < MAX_KEYS && (
+        <form onSubmit={submit} noValidate className="space-y-3">
+          <Field
+            label="Name des neuen Geräts"
+            value={name}
+            maxLength={100}
+            autoComplete="off"
+            placeholder="z. B. ESP32 am Stromzähler"
+            error={
+              submitted && name.trim() === ""
+                ? "Bitte gib einen Namen ein."
+                : undefined
+            }
+            onValue={setName}
+          />
+          <Button type="submit" size="sm" disabled={create.isPending}>
+            <KeyRound aria-hidden="true" /> Schlüssel erstellen
+          </Button>
+        </form>
       )}
       {failed && (
         <p role="alert" className="text-destructive">
           {errorMessage(failed)}
         </p>
       )}
-      {confirming ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span>Das Gerät kann dann mit dem alten Schlüssel nicht mehr senden.</span>
-          <Button
-            variant="destructive"
-            size="sm"
-            disabled={isBusy}
-            onClick={() => {
-              if (confirming === "replace") createKey()
-              else
-                remove.mutate(undefined, {
-                  onSuccess: () => {
-                    create.reset()
-                    setConfirming(undefined)
-                  },
-                })
-            }}
-          >
-            {confirming === "replace" ? "Ersetzen" : "Löschen"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirming(undefined)}
-          >
-            Abbrechen
-          </Button>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          {current === null && (
-            <Button size="sm" disabled={isBusy} onClick={createKey}>
-              <KeyRound aria-hidden="true" /> Schlüssel erstellen
-            </Button>
-          )}
-          {current && (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isBusy}
-                onClick={() => setConfirming("replace")}
-              >
-                Neuer Schlüssel
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={isBusy}
-                onClick={() => setConfirming("delete")}
-              >
-                Schlüssel löschen
-              </Button>
-            </>
-          )}
-          <Button variant="outline" size="sm" onClick={onDone}>
-            Schließen
-          </Button>
-        </div>
-      )}
+      <Button variant="outline" size="sm" onClick={onDone}>
+        Schließen
+      </Button>
     </div>
   )
 }

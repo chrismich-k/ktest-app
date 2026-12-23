@@ -61,23 +61,28 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         'Dach "Süd" / ../\\ Straße',
         *(("production", at, 768.123 + n) for n, at in enumerate(times)),
         ("feed_in", times[0], 100),
+        ("grid_import", times[0], 50),
     )
     add_system(owner, "§§§")
-    key = owner.post(f"{SYSTEMS}/{first}/device-key").json()["key"]
+    created = owner.post(
+        f"{SYSTEMS}/{first}/device-keys", json={"name": "Logger"}
+    )
+    key = created.json()["key"]
 
     files = files_of(owner)
     data = json.loads(files["daten.json"])
     assert data["account"] == owner.get("/api/me").json()
     systems = data["pv_systems"]
     readings = [system.pop("meter_readings") for system in systems]
-    keys = [system.pop("device_key") for system in systems]
+    keys = [system.pop("device_keys") for system in systems]
     assert systems == owner.get(SYSTEMS).json()
     assert [r["read_at"] for r in readings[0]["production"]] == times
     assert readings[0]["production"][1]["energy_kwh"] == 769.123
     assert readings[0]["feed_in"] == [{"read_at": times[0], "energy_kwh": 100}]
-    assert readings[1] == {"production": [], "feed_in": []}
-    assert set(keys[0]) == {"created_at", "last_used_at"}
-    assert keys[1] is None
+    assert readings[1] == {"production": [], "feed_in": [], "grid_import": []}
+    assert [k["name"] for k in keys[0]] == ["Logger"]
+    assert set(keys[0][0]) == {"id", "name", "created_at", "last_used_at"}
+    assert keys[1] == []
 
     folder = "zaehlerstaende/1-Dach-Süd-Straße"
     assert set(files) == {
@@ -85,6 +90,7 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         "daten.json",
         f"{folder}-erzeugung.csv",
         f"{folder}-einspeisung.csv",
+        f"{folder}-netzbezug.csv",
     }
     lines = files[f"{folder}-erzeugung.csv"].splitlines()
     assert lines[0] == "read_at,energy_kwh"

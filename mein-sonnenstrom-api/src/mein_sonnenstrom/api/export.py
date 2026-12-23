@@ -24,10 +24,9 @@ from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser, User
 from mein_sonnenstrom.api.db import DbSession
-from mein_sonnenstrom.api.device_keys import DeviceKeyOut
+from mein_sonnenstrom.api.device_keys import DeviceKeyOut, keys_of
 from mein_sonnenstrom.api.meter_readings import LOCAL_TIME
 from mein_sonnenstrom.api.models import (
-    DeviceKey,
     Meter,
     MeterReading,
     PvSystem,
@@ -37,7 +36,11 @@ from mein_sonnenstrom.api.pv_systems import SystemOut, list_systems
 router = APIRouter(prefix="/export")
 
 ROWS_AT_ONCE = 5_000
-METER_NAMES = {Meter.PRODUCTION: "erzeugung", Meter.FEED_IN: "einspeisung"}
+METER_NAMES = {
+    Meter.PRODUCTION: "erzeugung",
+    Meter.FEED_IN: "einspeisung",
+    Meter.GRID_IMPORT: "netzbezug",
+}
 
 README = """\
 Deine Daten aus meinSonnenstrom, Stand {now:%d.%m.%Y, %H:%M} Uhr
@@ -46,8 +49,8 @@ daten.json
   Alles, was zu deinem Konto gespeichert ist: Name und E-Mail-Adresse,
   deine Anlagen mit den Angaben aus dem Marktstammdatenregister und alle
   Zählerstände. Uhrzeiten in UTC, Energie in kWh, Leistung in kW und kWp.
-  Vom Schlüssel eines Geräts steht nur da, wann er erstellt und zuletzt
-  benutzt wurde.
+  Von den Schlüsseln deiner Geräte stehen nur Name und Zeitpunkt der
+  Erstellung und letzten Benutzung da.
 
 zaehlerstaende/*.csv
   Die Zählerstände je Anlage und Zähler in kWh. Uhrzeiten in deutscher
@@ -89,11 +92,11 @@ def _json(
     yield f'{{"exported_at": "{now.isoformat()}",\n"account": {account},\n'
     yield '"pv_systems": ['
     for number, system in enumerate(systems):
-        key = session.get(DeviceKey, system.id)
         data = SystemOut.model_validate(system).model_dump(mode="json")
-        data["device_key"] = key and DeviceKeyOut.model_validate(
-            key
-        ).model_dump(mode="json")
+        data["device_keys"] = [
+            DeviceKeyOut.model_validate(key).model_dump(mode="json")
+            for key in keys_of(session, system.id)
+        ]
         yield (",\n" if number else "\n") + text(data).removesuffix("\n}")
         yield ',\n "meter_readings": {'
         for place, meter in enumerate(Meter):

@@ -93,6 +93,8 @@ export type PvSystemInput = Pick<
 
 // lets a device send meter readings; the key itself is only shown once
 export type DeviceKey = {
+  id: string;
+  name: string;
   created_at: string;
   last_used_at: string | null;
 };
@@ -126,8 +128,8 @@ export type Comparison = {
 };
 
 // production: everything the PV system produced; feed_in: the part of it
-// that went into the grid
-export type Meter = "production" | "feed_in";
+// that went into the grid; grid_import: what the household took from there
+export type Meter = "production" | "feed_in" | "grid_import";
 
 // state of a meter at a point in time
 export type MeterReading = {
@@ -365,36 +367,39 @@ export function useExport() {
   });
 }
 
-const deviceKey = (systemId: string) => `${pvSystems}/${systemId}/device-key`;
+const deviceKeys = (systemId: string) =>
+  `${pvSystems}/${systemId}/device-keys`;
 
-// null without a key
-export function useDeviceKey(systemId: string) {
+export function useDeviceKeys(systemId: string) {
   return useQuery({
-    queryKey: ["device-key", systemId],
-    queryFn: () => request<DeviceKey | null>(deviceKey(systemId)),
+    queryKey: ["device-keys", systemId],
+    queryFn: () => request<DeviceKey[]>(deviceKeys(systemId)),
   });
 }
 
-function useRefreshDeviceKey(systemId: string) {
+function useRefreshDeviceKeys(systemId: string) {
   const queryClient = useQueryClient();
   return {
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ["device-key", systemId] }),
+      queryClient.invalidateQueries({ queryKey: ["device-keys", systemId] }),
   };
 }
 
-// replaces an existing key
 export function useCreateDeviceKey(systemId: string) {
   return useMutation({
-    mutationFn: () => request<{ key: string }>(deviceKey(systemId), "POST"),
-    ...useRefreshDeviceKey(systemId),
+    mutationFn: (name: string) =>
+      request<{ id: string; key: string }>(deviceKeys(systemId), "POST", {
+        name,
+      }),
+    ...useRefreshDeviceKeys(systemId),
   });
 }
 
 export function useDeleteDeviceKey(systemId: string) {
   return useMutation({
-    mutationFn: () => request<void>(deviceKey(systemId), "DELETE"),
-    ...useRefreshDeviceKey(systemId),
+    mutationFn: (id: string) =>
+      request<void>(`${deviceKeys(systemId)}/${id}`, "DELETE"),
+    ...useRefreshDeviceKeys(systemId),
   });
 }
 
