@@ -17,6 +17,7 @@ from mein_sonnenstrom.api.main import app
 SYSTEMS = "/api/me/pv-systems"
 SYSTEM = SYSTEMS + "/{system_id}"
 READINGS = SYSTEM + "/meter-readings"
+KEYS = SYSTEM + "/device-keys"
 
 NEW_SYSTEM = {
     "name": "Roof",
@@ -24,6 +25,7 @@ NEW_SYSTEM = {
 }
 BODIES: dict[tuple[str, str], Any] = {
     ("PUT", SYSTEM): NEW_SYSTEM | {"name": "Changed"},
+    ("POST", KEYS): {"name": "Logger"},
     ("POST", READINGS): {
         "readings": [
             {
@@ -78,13 +80,16 @@ class Owned:
         )
         assert added.status_code == 201, added.text
         self.reading_id = owner.get(self.path(READINGS)).json()[0]["id"]
-        key = owner.post(self.path(SYSTEM + "/device-key"))
+        key = owner.post(self.path(KEYS), json=BODIES["POST", KEYS])
         assert key.status_code == 201, key.text
         self.device_key = key.json()["key"]
+        self.key_id = key.json()["id"]
 
     def path(self, template: str) -> str:
         path = template.replace("{system_id}", self.id)
-        return path.replace("{reading_id}", getattr(self, "reading_id", ""))
+        for part in ("reading_id", "key_id"):
+            path = path.replace(f"{{{part}}}", getattr(self, part, ""))
+        return path
 
     def request(
         self, client: TestClient, method: str, template: str
@@ -100,7 +105,7 @@ class Owned:
             for path in (
                 SYSTEMS,
                 self.path(READINGS),
-                self.path(SYSTEM + "/device-key"),
+                self.path(KEYS),
             )
         ]
         assert all(r.status_code == 200 for r in responses)
@@ -169,6 +174,8 @@ def test_parts_of_other_systems_are_unknown(
     other = Owned(stranger)
     reading = f"{other.path(READINGS)}/{owned.reading_id}"
     assert stranger.delete(reading).status_code == 404
+    key = f"{other.path(KEYS)}/{owned.key_id}"
+    assert stranger.delete(key).status_code == 404
     array = {"id": owned.array_id, "name": "Mine", "peak_power_kwp": 1}
     changed = stranger.put(
         other.path(SYSTEM), json={"name": "Roof", "arrays": [array]}
