@@ -3,7 +3,7 @@ name = "ktest-entsoe"
 requires-python = ">=3.11,<3.15"
 version = "0.2.0"
 dependencies = [
-    "dagster==1.13.33",
+    "dagster==1.13.35",
     "dagster-aws>=0.29.24",
     "dagster-postgres>=0.29.24",
     "httpx>=0.29.0",
