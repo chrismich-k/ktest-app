@@ -4,7 +4,7 @@ requires-python = ">=3.13,<3.15"
 version = "0.0.0"
 dependencies = [
     "alembic>=1.17",
-    "fastapi>=0.165.2",
+    "fastapi>=0.168.4",
     "numpy>=2.3",
     "psycopg[binary]>=3.2.12",
     "pyjwt[crypto]>=2.15.1",
