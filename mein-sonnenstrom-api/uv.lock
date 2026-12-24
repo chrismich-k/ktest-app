@@ -412,7 +412,7 @@ requires-dist = [
     { name = "alembic", specifier = ">=1.17" },
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "numpy", specifier = ">=2.3" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2.12" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "pyjwt", extras = ["crypto"], specifier = ">=2.15.1" },
     { name = "sqlalchemy", specifier = ">=2.0.44" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.58.0" },
