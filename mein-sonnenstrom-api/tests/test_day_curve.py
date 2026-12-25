@@ -1,0 +1,81 @@
+"""Energy per hour of a day, from the readings of all three meters."""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from fastapi.testclient import TestClient
+from test_access import READINGS, SYSTEM, Owned
+
+DAY = "2026-03-02"
+# local midnight, in winter time
+MIDNIGHT = datetime(2026, 3, 1, 23, tzinfo=UTC)
+NOON = 12 * 4
+
+
+def add(owned: Owned, meter: str, states: dict[int, float]) -> None:
+    """States by the number of quarter hours since midnight."""
+    response = owned.owner.post(
+        owned.path(READINGS),
+        json={
+            "readings": [
+                {
+                    "meter": meter,
+                    "read_at": (
+                        MIDNIGHT + timedelta(minutes=15 * quarter)
+                    ).isoformat(),
+                    "energy_kwh": energy,
+                }
+                for quarter, energy in states.items()
+            ]
+        },
+    )
+    assert response.status_code == 201, response.text
+
+
+def hours(owned: Owned) -> list[dict[str, Any]]:
+    response = owned.owner.get(
+        owned.path(SYSTEM + "/day-curve"), params={"day": DAY}
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["hours"]
+
+
+def add_production(owned: Owned) -> None:
+    # 2 kWh from 12 to 13 o'clock, nothing before and after
+    add(
+        owned,
+        "production",
+        {q: 200 + min(max(q - NOON, 0), 4) * 0.5 for q in range(97)},
+    )
+
+
+def test_hours_of_all_meters(owner: TestClient) -> None:
+    owned = Owned(owner)
+    add_production(owned)
+    add(
+        owned,
+        "feed_in",
+        {q: 50 + min(max(q - NOON, 0), 4) * 0.3 for q in range(97)},
+    )
+    add(owned, "grid_import", {q: 1000 + q * 0.1 for q in range(97)})
+    day = hours(owned)
+    assert len(day) == 24
+    assert (day[12]["metered_kwh"], day[12]["feed_in_kwh"]) == (2, 1.2)
+    assert (day[11]["metered_kwh"], day[11]["feed_in_kwh"]) == (0, 0)
+    assert {hour["grid_import_kwh"] for hour in day} == {0.4}
+
+
+def test_missing_readings_of_a_meter(owner: TestClient) -> None:
+    owned = Owned(owner)
+    add_production(owned)
+    # the device was off from 6 to 8 o'clock
+    add(
+        owned,
+        "grid_import",
+        {q: 1000 + q * 0.1 for q in range(97) if not 24 < q < 32},
+    )
+    day = hours(owned)
+    assert {hour["feed_in_kwh"] for hour in day} == {None}
+    missing = [i for i, h in enumerate(day) if h["grid_import_kwh"] is None]
+    assert missing == [6, 7]
+    assert None not in {hour["metered_kwh"] for hour in day}

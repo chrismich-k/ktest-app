@@ -38,6 +38,9 @@ class Hour(BaseModel):
     start: datetime
     # None where something is missing
     metered_kwh: float | None
+    # the other two meters, for what the household consumed
+    feed_in_kwh: float | None
+    grid_import_kwh: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecast of the day before
@@ -84,11 +87,14 @@ def _hour_bounds(day: date) -> list[datetime]:
 
 
 def _metered(
-    session: Session, system_id: uuid.UUID, bounds: list[datetime]
+    session: Session,
+    system_id: uuid.UUID,
+    meter: Meter,
+    bounds: list[datetime],
 ) -> list[float | None]:
     columns = select(MeterReading.read_at, MeterReading.energy_kwh).where(
         MeterReading.pv_system_id == system_id,
-        MeterReading.meter == Meter.PRODUCTION,
+        MeterReading.meter == meter,
     )
     at = MeterReading.read_at
     queries = (
@@ -107,7 +113,7 @@ def _metered(
             return None
         (t0, e0), (t1, e1) = states[i - 1], states[i]
         if e0 == e1:
-            # nothing produced, at night also over long gaps
+            # the meter stood still, e.g. at night, also over long gaps
             return e0
         if t1 - t0 > MAX_GAP:
             return None
@@ -174,7 +180,10 @@ def read_day_curve(
         )
     i = days.index(day)
     bounds = _hour_bounds(day)
-    metered = _metered(session, system_id, bounds)
+    metered, feed_in, grid_import = (
+        _metered(session, system_id, meter, bounds)
+        for meter in (Meter.PRODUCTION, Meter.FEED_IN, Meter.GRID_IMPORT)
+    )
     computed = _computed(session, system, Source.SATELLITE, bounds)
     forecast = _computed(session, system, Source.DAY_AHEAD, bounds)
     return DayCurve(
@@ -185,11 +194,19 @@ def read_day_curve(
             Hour(
                 start=start,
                 metered_kwh=m,
+                feed_in_kwh=fed,
+                grid_import_kwh=taken,
                 computed_kwh=c,
                 forecast_kwh=f,
             )
-            for start, m, c, f in zip(
-                bounds, metered, computed, forecast, strict=False
+            for start, m, fed, taken, c, f in zip(
+                bounds,
+                metered,
+                feed_in,
+                grid_import,
+                computed,
+                forecast,
+                strict=False,
             )
         ],
     )
