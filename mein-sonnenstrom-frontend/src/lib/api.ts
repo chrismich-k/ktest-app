@@ -282,6 +282,8 @@ export type DayCurve = {
   hours: {
     start: string;
     metered_kwh: number | null;
+    feed_in_kwh: number | null;
+    grid_import_kwh: number | null;
     computed_kwh: number | null; // with the weather that came
     forecast_kwh: number | null; // with the forecast of the day before
   }[];

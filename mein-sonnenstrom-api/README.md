@@ -187,8 +187,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   between the readings of the production meter
 - `GET /api/me/pv-systems/{id}/day-curve?day=2026-12-20`: metered energy per
   hour of a day with many readings (from a device), computed with the
-  weather that came and with the forecast of the day before; without `day`
-  the newest such day
+  weather that came and with the forecast of the day before; also what was
+  fed in and taken from the grid, if these meters have readings that day;
+  without `day` the newest such day
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key
