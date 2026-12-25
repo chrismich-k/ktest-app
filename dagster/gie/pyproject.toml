@@ -7,7 +7,7 @@ dependencies = [
     "dagster-aws>=0.29.24",
     "dagster-postgres>=0.29.24",
     "httpx>=0.29.0",
-    "pyarrow>=26",
+    "pyarrow>=27.0.0",
     "pyiceberg[pyarrow,pyiceberg-core]>=0.12.0",
 ]
 
