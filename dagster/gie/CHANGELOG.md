@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/chrismich-k/ktest-app/compare/dagster-gie-v0.2.0...dagster-gie-v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **dagster:** run all code location images as an unprivileged user ([#71](https://github.com/chrismich-k/ktest-app/issues/71)) ([a20255d](https://github.com/chrismich-k/ktest-app/commit/a20255dd8df67ae5e46bf649223f705c13dd85ae))
+
+
+### Bug Fixes
+
+* **deps:** bump pyarrow from 26.0.1 to 27.0.0 in /dagster/gie ([#119](https://github.com/chrismich-k/ktest-app/issues/119)) ([4eb7c8e](https://github.com/chrismich-k/ktest-app/commit/4eb7c8eeae7ac94ec37fbcf049b74d0f09261e18))
+* **deps:** bump the minor-patch group in /dagster/gie with 7 updates ([#115](https://github.com/chrismich-k/ktest-app/issues/115)) ([6147edb](https://github.com/chrismich-k/ktest-app/commit/6147edb49719bac36e481f3d82f0c7e8e6b1cd7d))
+* **deps:** bump the minor-patch group in /dagster/gie with 7 updates ([#82](https://github.com/chrismich-k/ktest-app/issues/82)) ([5d0e00c](https://github.com/chrismich-k/ktest-app/commit/5d0e00c23bac8a8f706f24216593325c5d33c4a0))
+
 ## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/dagster-gie-v0.1.1...dagster-gie-v0.2.0) (2026-12-11)
 
 
