@@ -190,7 +190,8 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   weather that came and with the forecast of the day before; also what was
   fed in, taken from the grid and went through the battery, if these meters
   have readings that day;
-  without `day` the newest such day
+  without `day` the newest such day, else the nearest one to `day`; with the
+  oldest and the newest such day
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key
