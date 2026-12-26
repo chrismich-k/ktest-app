@@ -178,6 +178,9 @@ class Meter(StrEnum):
     FEED_IN = "feed_in"
     # what the household took from the grid
     GRID_IMPORT = "grid_import"
+    # what went into the battery and came out of it, if there is one
+    BATTERY_CHARGE = "battery_charge"
+    BATTERY_DISCHARGE = "battery_discharge"
 
 
 class MeterReading(Base):
@@ -186,7 +189,9 @@ class MeterReading(Base):
     __tablename__ = "meter_reading"
     __table_args__ = (
         CheckConstraint(
-            "meter IN ('production', 'feed_in', 'grid_import')", name="meter"
+            "meter IN ('production', 'feed_in', 'grid_import',"
+            " 'battery_charge', 'battery_discharge')",
+            name="meter",
         ),
         CheckConstraint("energy_kwh >= 0", name="energy"),
         # also the index for reading a PV system's meters in order

@@ -53,7 +53,9 @@ def test_number_and_names_of_keys(owner: TestClient) -> None:
     assert len(owner.get(keys).json()) == MAX_KEYS
 
 
-def test_grid_import_is_not_limited_by_the_pv_power(owner: TestClient) -> None:
+def test_only_the_pv_meters_are_limited_by_its_power(
+    owner: TestClient,
+) -> None:
     owned = Owned(owner)  # 5 kWp
     noon, one = "2026-03-01T12:00:00Z", "2026-03-01T13:00:00Z"
     sent = send(
@@ -62,11 +64,14 @@ def test_grid_import_is_not_limited_by_the_pv_power(owner: TestClient) -> None:
         ("feed_in", one, 120),
         ("grid_import", noon, 1000),
         ("grid_import", one, 1020),
+        # from the grid, at a low price
+        ("battery_charge", noon, 10),
+        ("battery_charge", one, 21),
         # misread: a factor of ten
         ("grid_import", "2026-03-01T14:00:00Z", 10200),
         ("grid_import", "2026-03-01T15:00:00Z", 1021),
     )
-    assert sent == {"added": 4, "unchanged": 0, "rejected": 2}
+    assert sent == {"added": 6, "unchanged": 0, "rejected": 2}
     states = {
         (r["meter"], r["energy_kwh"])
         for r in owner.get(owned.path(READINGS)).json()

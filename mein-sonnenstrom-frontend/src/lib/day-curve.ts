@@ -43,21 +43,45 @@ export function scale(up: number, down: number) {
 // produced. More than this is a wrong reading.
 const TOLERANCE_KWH = 0.5;
 
-// What the household used: from its own roof and from the grid. Hours
-// without readings of all three meters stay empty.
-export function consumptionRows(hours: DayCurve["hours"]): HourRow[] {
-  return hours.map(({ start, metered_kwh, feed_in_kwh, grid_import_kwh }) => {
+type Curve = Pick<DayCurve, "hours" | "has_battery">;
+type Hour = DayCurve["hours"][number];
+
+// What the PV system gave to the house and the grid: with a battery not all
+// it produced at that time, or more. Null if a reading is missing.
+function supplied(hour: Hour, hasBattery: boolean) {
+  if (!hasBattery) return hour.metered_kwh;
+  const { metered_kwh, battery_charge_kwh, battery_discharge_kwh } = hour;
+  return metered_kwh === null ||
+    battery_charge_kwh === null ||
+    battery_discharge_kwh === null
+    ? null
+    : metered_kwh - battery_charge_kwh + battery_discharge_kwh;
+}
+
+// What the household used: from its own PV system and from the grid. Hours
+// without readings of all meters stay empty.
+export function consumptionRows({ hours, has_battery }: Curve): HourRow[] {
+  return hours.map((hour) => {
+    const { start, feed_in_kwh, grid_import_kwh } = hour;
+    const supply = supplied(hour, has_battery);
     if (
-      metered_kwh === null ||
+      supply === null ||
       feed_in_kwh === null ||
       grid_import_kwh === null ||
-      metered_kwh - feed_in_kwh < -TOLERANCE_KWH
+      supply - feed_in_kwh < -TOLERANCE_KWH
     )
       return {
         start,
-        values: { own: null, import: null, consumption: null, feed_in: null },
+        values: {
+          own: null,
+          import: null,
+          consumption: null,
+          feed_in: null,
+          charge: null,
+          discharge: null,
+        },
       };
-    const own = Math.max(0, metered_kwh - feed_in_kwh);
+    const own = Math.max(0, supply - feed_in_kwh);
     return {
       start,
       values: {
@@ -65,6 +89,8 @@ export function consumptionRows(hours: DayCurve["hours"]): HourRow[] {
         import: grid_import_kwh,
         consumption: own + grid_import_kwh,
         feed_in: feed_in_kwh,
+        charge: hour.battery_charge_kwh,
+        discharge: hour.battery_discharge_kwh,
       },
     };
   });
@@ -73,21 +99,26 @@ export function consumptionRows(hours: DayCurve["hours"]): HourRow[] {
 // Sums of the day up to the last hour with data; null if one before it is
 // missing. Own use comes from the sums of the meters: hours cut off at zero
 // would add up to too much.
-export function consumptionTotals(hours: DayCurve["hours"]) {
-  const rows = consumptionRows(hours);
+export function consumptionTotals(curve: Curve) {
+  const { hours, has_battery } = curve;
+  const rows = consumptionRows(curve);
   const count = rows.findLastIndex((row) => row.values.own !== null) + 1;
   if (count === 0 || rows.slice(0, count).some((row) => row.values.own === null))
     return null;
-  const sum = (key: "metered_kwh" | "feed_in_kwh" | "grid_import_kwh") =>
-    hours.slice(0, count).reduce((total, hour) => total + hour[key]!, 0);
-  const own = Math.max(0, sum("metered_kwh") - sum("feed_in_kwh"));
-  const consumption = own + sum("grid_import_kwh");
+  const sum = (value: (hour: Hour) => number | null) =>
+    hours.slice(0, count).reduce((total, hour) => total + (value(hour) ?? 0), 0);
+  const fedIn = sum((hour) => hour.feed_in_kwh);
+  const imported = sum((hour) => hour.grid_import_kwh);
+  const own = Math.max(0, sum((hour) => supplied(hour, has_battery)) - fedIn);
+  const consumption = own + imported;
   return {
     values: {
       own,
-      import: sum("grid_import_kwh"),
+      import: imported,
       consumption,
-      feed_in: sum("feed_in_kwh"),
+      feed_in: fedIn,
+      charge: sum((hour) => hour.battery_charge_kwh),
+      discharge: sum((hour) => hour.battery_discharge_kwh),
     } as Record<string, number>,
     // of the consumption
     ownShare: consumption > 0 ? own / consumption : null,

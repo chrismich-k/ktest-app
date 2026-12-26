@@ -1,4 +1,4 @@
-"""Energy per hour of a day, from the readings of all three meters."""
+"""Energy per hour of a day, from the readings of all meters."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -32,12 +32,16 @@ def add(owned: Owned, meter: str, states: dict[int, float]) -> None:
     assert response.status_code == 201, response.text
 
 
-def hours(owned: Owned) -> list[dict[str, Any]]:
+def curve(owned: Owned) -> dict[str, Any]:
     response = owned.owner.get(
         owned.path(SYSTEM + "/day-curve"), params={"day": DAY}
     )
     assert response.status_code == 200, response.text
-    return response.json()["hours"]
+    return response.json()
+
+
+def hours(owned: Owned) -> list[dict[str, Any]]:
+    return curve(owned)["hours"]
 
 
 def add_production(owned: Owned) -> None:
@@ -79,3 +83,34 @@ def test_missing_readings_of_a_meter(owner: TestClient) -> None:
     missing = [i for i, h in enumerate(day) if h["grid_import_kwh"] is None]
     assert missing == [6, 7]
     assert None not in {hour["metered_kwh"] for hour in day}
+
+
+def test_battery(owner: TestClient) -> None:
+    owned = Owned(owner)
+    add_production(owned)
+    assert curve(owned)["has_battery"] is False
+    # 1 kWh into it from 12 to 13 o'clock, 0.8 kWh out of it from 18 to 20
+    add(
+        owned,
+        "battery_charge",
+        {q: 10 + min(max(q - NOON, 0), 4) * 0.25 for q in range(97)},
+    )
+    add(
+        owned,
+        "battery_discharge",
+        {q: 8 + min(max(q - 18 * 4, 0), 8) * 0.1 for q in range(97)},
+    )
+    found = curve(owned)
+    assert found["has_battery"] is True
+    charged = [hour["battery_charge_kwh"] for hour in found["hours"]]
+    discharged = [hour["battery_discharge_kwh"] for hour in found["hours"]]
+    assert charged == [1 if i == 12 else 0 for i in range(24)]
+    assert discharged == [0.4 if i in (18, 19) else 0 for i in range(24)]
+
+
+def test_day_before_the_battery(owner: TestClient) -> None:
+    owned = Owned(owner)
+    add_production(owned)
+    # the first reading at the end of the day
+    add(owned, "battery_charge", {96: 0})
+    assert curve(owned)["has_battery"] is False

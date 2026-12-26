@@ -23,8 +23,9 @@ router = APIRouter(prefix="/device")
 MAX_BYTES = 2_000_000
 # Modules briefly exceed their rated power in cold air and at cloud edges.
 MAX_POWER = 1.3
-# more than a house connection delivers, to notice misread values
-MAX_IMPORT_KW = 100
+# more than a house connection or its battery delivers, to notice misread
+# values
+MAX_OTHER_KW = 100
 # for rounding and meters that are not read in the same second
 TOLERANCE_KWH = 1.0
 
@@ -110,7 +111,9 @@ def receive_readings(
         new, not_fitting = _accept(
             states_around(session, system_id, meter, readings),
             readings,
-            MAX_IMPORT_KW if meter == Meter.GRID_IMPORT else max_pv_power,
+            max_pv_power
+            if meter in (Meter.PRODUCTION, Meter.FEED_IN)
+            else MAX_OTHER_KW,
         )
         add_states(session, system_id, meter, new)
         added += len(new)
