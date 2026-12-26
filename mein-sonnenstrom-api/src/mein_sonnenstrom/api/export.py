@@ -40,6 +40,8 @@ METER_NAMES = {
     Meter.PRODUCTION: "erzeugung",
     Meter.FEED_IN: "einspeisung",
     Meter.GRID_IMPORT: "netzbezug",
+    Meter.BATTERY_CHARGE: "akku-ladung",
+    Meter.BATTERY_DISCHARGE: "akku-entladung",
 }
 
 README = """\

@@ -14,6 +14,7 @@ import { formatNumber } from "@/lib/format"
 import {
   checkReadings,
   formatTime,
+  isBattery,
   METERS,
   meterName,
   parseEnergy,
@@ -55,11 +56,18 @@ function Notes({ notes, problem }: { notes: string[]; problem?: boolean }) {
 // one point in time, all meters
 export function MeterReadingForm({ system, stored, onDone }: Props) {
   const [at, setAt] = useState(() => toLocalTime(new Date()).slice(0, 16))
-  const [values, setValues] = useState({
+  const [values, setValues] = useState<Record<Meter, string>>({
     production: "",
     feed_in: "",
     grid_import: "",
+    battery_charge: "",
+    battery_discharge: "",
   })
+  // only for those who have one
+  const batteryMeters = METERS.filter(
+    (meter) =>
+      isBattery(meter) && stored.some((reading) => reading.meter === meter),
+  )
   const [submitted, setSubmitted] = useState(false)
   const add = useAddMeterReadings(system.id)
 
@@ -136,6 +144,18 @@ export function MeterReadingForm({ system, stored, onDone }: Props) {
           hint="freiwillig, Stand des Zählers"
           onValue={(grid_import) => setValues({ ...values, grid_import })}
         />
+        {batteryMeters.map((meter) => (
+          <Field
+            key={meter}
+            label={`${meterName[meter]} (kWh)`}
+            value={values[meter]}
+            error={shown[meter]}
+            inputMode="decimal"
+            autoComplete="off"
+            hint="freiwillig, Stand des Zählers"
+            onValue={(value) => setValues({ ...values, [meter]: value })}
+          />
+        ))}
       </div>
       {submitted && <Notes notes={check.problems} problem />}
       <Notes notes={check.warnings} />

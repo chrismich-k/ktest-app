@@ -51,7 +51,7 @@ A device, e.g. a script that reads a data logger, can send readings itself.
 The owner creates a key for each device of the PV system on the page; it is
 shown once, only its hash is stored, and it can only add readings to this PV
 system. `meter` is `production`, `feed_in` (OBIS 2.8.0 of the electricity
-meter) or `grid_import` (1.8.0).
+meter), `grid_import` (1.8.0), `battery_charge` or `battery_discharge`.
 
 ```sh
 curl https://<host>/api/device/meter-readings \
@@ -188,7 +188,8 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET /api/me/pv-systems/{id}/day-curve?day=2026-12-20`: metered energy per
   hour of a day with many readings (from a device), computed with the
   weather that came and with the forecast of the day before; also what was
-  fed in and taken from the grid, if these meters have readings that day;
+  fed in, taken from the grid and went through the battery, if these meters
+  have readings that day;
   without `day` the newest such day
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys

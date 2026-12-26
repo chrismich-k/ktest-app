@@ -43,6 +43,11 @@ const CONSUMPTION = [
   IMPORT,
   FEED_IN,
 ];
+// listed, not drawn: the bars show what the house used and what was fed in
+const BATTERY: Series[] = [
+  { key: "charge", name: "Akku geladen", wrapped: "Akku ge\u00adladen" },
+  { key: "discharge", name: "Akku entladen", wrapped: "Akku ent\u00adladen" },
+];
 
 const dayName = (day: string) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", {
@@ -111,12 +116,16 @@ function Consumption({
   curve: DayCurve;
   asTable: boolean;
 }) {
-  const rows = consumptionRows(curve.hours);
-  const totals = consumptionTotals(curve.hours);
+  const rows = consumptionRows(curve);
+  const totals = consumptionTotals(curve);
+  const listed = curve.has_battery
+    ? [...CONSUMPTION, ...BATTERY]
+    : CONSUMPTION;
   if (rows.every(({ values }) => values.own === null))
     return (
       <p className="text-muted-foreground">
-        Für diesen Tag fehlen Zählerstände von Netzbezug oder Einspeisung.
+        Für diesen Tag fehlen Zählerstände von Netzbezug
+        {curve.has_battery ? ", Einspeisung oder Akku" : " oder Einspeisung"}.
       </p>
     );
   return (
@@ -127,15 +136,15 @@ function Consumption({
           Dach{totals.until !== null && ` (Stand ${totals.until} Uhr)`}.
         </p>
       )}
-      <Legend listed={CONSUMPTION} totals={totals?.values ?? {}} />
+      <Legend listed={listed} totals={totals?.values ?? {}} />
       {asTable ? (
-        <HourTable rows={rows} listed={CONSUMPTION} />
+        <HourTable rows={rows} listed={listed} />
       ) : (
         <HourChart
           rows={rows}
           up={[OWN, IMPORT]}
           down={FEED_IN}
-          listed={CONSUMPTION}
+          listed={listed}
           stacked
         />
       )}
@@ -143,8 +152,10 @@ function Consumption({
         kWh je Stunde. {" "}
         {!asTable &&
           "Über der Linie: dein Verbrauch. Darunter: was ins Netz ging. "}
-        Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. Wo
-        Zählerstände fehlen, fehlt auch der Wert.
+        {curve.has_battery
+          ? "Eigenverbrauch ist, was direkt vom Dach oder aus dem Akku kam und nicht eingespeist wurde. "
+          : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
+        Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
     </>
   );
@@ -160,7 +171,7 @@ export function DayCurveView({ system }: { system: PvSystem }) {
   // only for those who have the other meters, too
   const hasViews =
     view === "consumption" ||
-    consumptionRows(curve.hours).some(({ values }) => values.own !== null);
+    consumptionRows(curve).some(({ values }) => values.own !== null);
   const View = view === "consumption" ? Consumption : Production;
   return (
     <div className="space-y-3">

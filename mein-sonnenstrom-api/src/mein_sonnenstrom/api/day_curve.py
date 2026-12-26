@@ -41,6 +41,8 @@ class Hour(BaseModel):
     # the other two meters, for what the household consumed
     feed_in_kwh: float | None
     grid_import_kwh: float | None
+    battery_charge_kwh: float | None
+    battery_discharge_kwh: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecast of the day before
@@ -52,6 +54,8 @@ class DayCurve(BaseModel):
     # the nearest days with many readings
     previous_day: date | None
     next_day: date | None
+    # without the battery's energy the consumption would be wrong then
+    has_battery: bool
     # local hours: 23 or 25 on the days summer time starts or ends
     hours: list[Hour]
 
@@ -126,6 +130,24 @@ def _metered(
     ]
 
 
+def _has_battery(
+    session: Session, system_id: uuid.UUID, until: datetime
+) -> bool:
+    """Whether it had one by then: known from the first reading of it."""
+    found = session.scalar(
+        select(MeterReading.id)
+        .where(
+            MeterReading.pv_system_id == system_id,
+            MeterReading.meter.in_(
+                (Meter.BATTERY_CHARGE, Meter.BATTERY_DISCHARGE)
+            ),
+            MeterReading.read_at < until,
+        )
+        .limit(1)
+    )
+    return found is not None
+
+
 def _computed(
     session: Session,
     system: PvSystem,
@@ -180,9 +202,15 @@ def read_day_curve(
         )
     i = days.index(day)
     bounds = _hour_bounds(day)
-    metered, feed_in, grid_import = (
+    metered, feed_in, grid_import, charge, discharge = (
         _metered(session, system_id, meter, bounds)
-        for meter in (Meter.PRODUCTION, Meter.FEED_IN, Meter.GRID_IMPORT)
+        for meter in (
+            Meter.PRODUCTION,
+            Meter.FEED_IN,
+            Meter.GRID_IMPORT,
+            Meter.BATTERY_CHARGE,
+            Meter.BATTERY_DISCHARGE,
+        )
     )
     computed = _computed(session, system, Source.SATELLITE, bounds)
     forecast = _computed(session, system, Source.DAY_AHEAD, bounds)
@@ -190,20 +218,25 @@ def read_day_curve(
         day=day,
         previous_day=days[i - 1] if i > 0 else None,
         next_day=days[i + 1] if i + 1 < len(days) else None,
+        has_battery=_has_battery(session, system_id, bounds[-1]),
         hours=[
             Hour(
                 start=start,
                 metered_kwh=m,
                 feed_in_kwh=fed,
                 grid_import_kwh=taken,
+                battery_charge_kwh=charged,
+                battery_discharge_kwh=discharged,
                 computed_kwh=c,
                 forecast_kwh=f,
             )
-            for start, m, fed, taken, c, f in zip(
+            for start, m, fed, taken, charged, discharged, c, f in zip(
                 bounds,
                 metered,
                 feed_in,
                 grid_import,
+                charge,
+                discharge,
                 computed,
                 forecast,
                 strict=False,

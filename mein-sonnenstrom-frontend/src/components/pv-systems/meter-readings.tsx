@@ -16,6 +16,7 @@ import {
 import { formatNumber } from "@/lib/format"
 import {
   formatTime,
+  isBattery,
   METERS,
   meterName,
   readingRows,
@@ -75,7 +76,7 @@ function DeleteRow({
   const remove = useDeleteMeterReading(systemId)
   return (
     <tr>
-      <td colSpan={7} className="py-2">
+      <td colSpan={9} className="py-2">
         <div className="flex flex-wrap items-center gap-2">
           <span>{formatTime(row.at)} endgültig löschen:</span>
           {METERS.map((meter) => {
@@ -121,6 +122,9 @@ function ReadingTable({
   const [deleting, setDeleting] = useState<string>()
   // two more columns only for those who have this meter
   const hasImport = rows.some((row) => row.grid_import)
+  const hasBattery = rows.some((row) =>
+    METERS.some((meter) => isBattery(meter) && row[meter]),
+  )
   const newestFirst = rows.toReversed()
   const shown = all ? newestFirst : newestFirst.slice(0, SHOWN)
   const heading = "py-1 pl-1.5 text-right align-bottom font-normal sm:pl-3"
@@ -143,6 +147,16 @@ function ReadingTable({
               <th scope="col" className={heading}>
                 Eigen&shy;verbrauch
               </th>
+              {hasBattery && (
+                <>
+                  <th scope="col" className={heading}>
+                    Akku ge&shy;laden
+                  </th>
+                  <th scope="col" className={heading}>
+                    Akku ent&shy;laden
+                  </th>
+                </>
+              )}
               {hasImport && (
                 <>
                   <th scope="col" className={heading}>
@@ -160,7 +174,8 @@ function ReadingTable({
           </thead>
           <tbody className="divide-y border-t">
             {shown.map((row) => {
-              const key = (row.production ?? row.feed_in ?? row.grid_import)!.reading.id
+              const key = METERS.map((meter) => row[meter]).find(Boolean)!
+                .reading.id
               return deleting === key ? (
                 <DeleteRow
                   key={key}
@@ -180,6 +195,16 @@ function ReadingTable({
                   <td className={cell}>
                     <SelfConsumption value={row.selfConsumption} />
                   </td>
+                  {hasBattery && (
+                    <>
+                      <td className={cell}>
+                        <State state={row.battery_charge} />
+                      </td>
+                      <td className={cell}>
+                        <State state={row.battery_discharge} />
+                      </td>
+                    </>
+                  )}
                   {hasImport && (
                     <>
                       <td className={cell}>
@@ -212,8 +237,10 @@ function ReadingTable({
         Alle Werte in kWh, darunter jeweils der Zuwachs seit der vorigen
         Ablesung. Eigenverbrauch ist, was seit der letzten gemeinsamen Ablesung
         von Erzeugung und Einspeisung erzeugt, aber nicht eingespeist wurde.
+        {hasBattery &&
+          " Was in den Akku ging, zählt erst, wenn es wieder herauskommt."}
         {hasImport &&
-          " Verbrauch ist Eigenverbrauch und Netzbezug zusammen, seit der letzten Ablesung aller drei Zähler."}{" "}
+          " Verbrauch ist Eigenverbrauch und Netzbezug zusammen, seit der letzten Ablesung aller Zähler."}{" "}
         An Tagen mit vielen Ablesungen steht hier nur die erste.
       </p>
       {rows.length > SHOWN && (

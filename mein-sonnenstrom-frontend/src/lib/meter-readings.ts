@@ -5,9 +5,20 @@ export const meterName: Record<Meter, string> = {
   production: "Erzeugung",
   feed_in: "Einspeisung",
   grid_import: "Netzbezug",
+  battery_charge: "Akku-Ladung",
+  battery_discharge: "Akku-Entladung",
 }
 
-export const METERS = ["production", "feed_in", "grid_import"] as const
+export const METERS = [
+  "production",
+  "feed_in",
+  "grid_import",
+  "battery_charge",
+  "battery_discharge",
+] as const
+
+export const isBattery = (meter: Meter) =>
+  meter === "battery_charge" || meter === "battery_discharge"
 
 // Times are handled as German local time, "yyyy-mm-ddThh:mm:ss", whatever
 // the time zone of the browser: this is what people read off their clock.
@@ -186,7 +197,11 @@ export function checkReadings(
         problems.push(
           `${pair}. Ein Zähler läuft nicht rückwärts, stimmen Datum und Wert?`,
         )
-      else if (meter !== "grid_import" && peakPower > 0 && energy > limit)
+      else if (
+        (meter === "production" || meter === "feed_in") &&
+        peakPower > 0 &&
+        energy > limit
+      )
         warnings.push(
           `${pair}. Das ist mehr, als die Anlage in dieser Zeit liefern kann.`,
         )
@@ -205,7 +220,10 @@ export type ReadingRow = {
   production?: State
   feed_in?: State
   grid_import?: State
-  // what was not fed in since the last row with both meters
+  battery_charge?: State
+  battery_discharge?: State
+  // from the PV system or its battery and not fed in, since the last row with
+  // these meters
   selfConsumption: { energy: number; share: number | null } | null
   // of the household, since the last row with all meters
   consumption: number | null
@@ -221,6 +239,9 @@ function between(before: ReadingRow, row: ReadingRow, meter: Meter) {
     ? last.reading.energy_kwh - first.reading.energy_kwh
     : null
 }
+
+const difference = (a: number | null, b: number | null) =>
+  a === null || b === null ? null : a - b
 
 // Whether a reading belongs to the readings after it rather than to the row
 // before: devices that send every 15 minutes are not in step to the second.
@@ -264,23 +285,42 @@ export function readingRows(readings: MeterReading[]): ReadingRow[] {
 
   let lastBoth: ReadingRow | undefined
   let lastAll: ReadingRow | undefined
+  let hasBattery = false
   for (const row of rows) {
+    hasBattery ||= Boolean(row.battery_charge || row.battery_discharge)
     if (!row.production || !row.feed_in) continue
+    // without the battery's meters the difference would mean nothing
+    if (hasBattery && !(row.battery_charge && row.battery_discharge)) continue
+    const own = (before: ReadingRow) => {
+      const stored = hasBattery
+        ? difference(
+            between(before, row, "battery_charge"),
+            between(before, row, "battery_discharge"),
+          )
+        : 0
+      return difference(
+        difference(
+          between(before, row, "production"),
+          between(before, row, "feed_in"),
+        ),
+        stored,
+      )
+    }
     if (lastBoth) {
       const produced = between(lastBoth, row, "production")!
-      const energy = produced - between(lastBoth, row, "feed_in")!
-      row.selfConsumption = {
-        energy,
-        share: produced > 0 ? energy / produced : null,
-      }
+      const energy = own(lastBoth)
+      if (energy !== null)
+        row.selfConsumption = {
+          energy,
+          // of a battery's energy a part was produced before
+          share: produced > 0 && !hasBattery ? energy / produced : null,
+        }
     }
     lastBoth = row
     if (!row.grid_import) continue
-    if (lastAll)
-      row.consumption =
-        between(lastAll, row, "production")! -
-        between(lastAll, row, "feed_in")! +
-        between(lastAll, row, "grid_import")!
+    const energy = lastAll ? own(lastAll) : null
+    if (lastAll && energy !== null)
+      row.consumption = energy + between(lastAll, row, "grid_import")!
     lastAll = row
   }
   return rows

@@ -62,6 +62,7 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         *(("production", at, 768.123 + n) for n, at in enumerate(times)),
         ("feed_in", times[0], 100),
         ("grid_import", times[0], 50),
+        ("battery_charge", times[0], 3),
     )
     add_system(owner, "§§§")
     created = owner.post(
@@ -79,7 +80,13 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
     assert [r["read_at"] for r in readings[0]["production"]] == times
     assert readings[0]["production"][1]["energy_kwh"] == 769.123
     assert readings[0]["feed_in"] == [{"read_at": times[0], "energy_kwh": 100}]
-    assert readings[1] == {"production": [], "feed_in": [], "grid_import": []}
+    assert readings[1] == {
+        "production": [],
+        "feed_in": [],
+        "grid_import": [],
+        "battery_charge": [],
+        "battery_discharge": [],
+    }
     assert [k["name"] for k in keys[0]] == ["Logger"]
     assert set(keys[0][0]) == {"id", "name", "created_at", "last_used_at"}
     assert keys[1] == []
@@ -91,6 +98,7 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         f"{folder}-erzeugung.csv",
         f"{folder}-einspeisung.csv",
         f"{folder}-netzbezug.csv",
+        f"{folder}-akku-ladung.csv",
     }
     lines = files[f"{folder}-erzeugung.csv"].splitlines()
     assert lines[0] == "read_at,energy_kwh"

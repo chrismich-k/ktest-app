@@ -128,8 +128,14 @@ export type Comparison = {
 };
 
 // production: everything the PV system produced; feed_in: the part of it
-// that went into the grid; grid_import: what the household took from there
-export type Meter = "production" | "feed_in" | "grid_import";
+// that went into the grid; grid_import: what the household took from there;
+// battery_...: what went into the battery and came out of it
+export type Meter =
+  | "production"
+  | "feed_in"
+  | "grid_import"
+  | "battery_charge"
+  | "battery_discharge";
 
 // state of a meter at a point in time
 export type MeterReading = {
@@ -279,11 +285,14 @@ export type DayCurve = {
   day: string;
   previous_day: string | null;
   next_day: string | null;
+  has_battery: boolean;
   hours: {
     start: string;
     metered_kwh: number | null;
     feed_in_kwh: number | null;
     grid_import_kwh: number | null;
+    battery_charge_kwh: number | null;
+    battery_discharge_kwh: number | null;
     computed_kwh: number | null; // with the weather that came
     forecast_kwh: number | null; // with the forecast of the day before
   }[];
