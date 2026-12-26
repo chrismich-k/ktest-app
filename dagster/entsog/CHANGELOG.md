@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/chrismich-k/ktest-app/compare/dagster-entsog-v0.2.0...dagster-entsog-v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **dagster:** run all code location images as an unprivileged user ([#71](https://github.com/chrismich-k/ktest-app/issues/71)) ([a20255d](https://github.com/chrismich-k/ktest-app/commit/a20255dd8df67ae5e46bf649223f705c13dd85ae))
+
+
+### Bug Fixes
+
+* **deps:** bump pyarrow from 26.0.1 to 27.0.0 in /dagster/entsog ([#125](https://github.com/chrismich-k/ktest-app/issues/125)) ([e5b9a1f](https://github.com/chrismich-k/ktest-app/commit/e5b9a1f155fb57a52e7c62d934c91dd819a33120))
+* **deps:** bump the minor-patch group in /dagster/entsog with 7 updates ([#118](https://github.com/chrismich-k/ktest-app/issues/118)) ([bbedddb](https://github.com/chrismich-k/ktest-app/commit/bbedddba6cc79c683846e1a8326e0520308af105))
+* **deps:** bump the minor-patch group in /dagster/entsog with 7 updates ([#80](https://github.com/chrismich-k/ktest-app/issues/80)) ([eac98f2](https://github.com/chrismich-k/ktest-app/commit/eac98f2402fd2136efa87d5a00957a3c103d18eb))
+
 ## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/dagster-entsog-v0.1.1...dagster-entsog-v0.2.0) (2026-12-11)
 
 

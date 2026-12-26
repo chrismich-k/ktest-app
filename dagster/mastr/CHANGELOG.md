@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.0](https://github.com/chrismich-k/ktest-app/compare/dagster-mastr-v0.1.1...dagster-mastr-v0.2.0) (2026-12-26)
+
+
+### Features
+
+* **dagster:** run all code location images as an unprivileged user ([#71](https://github.com/chrismich-k/ktest-app/issues/71)) ([a20255d](https://github.com/chrismich-k/ktest-app/commit/a20255dd8df67ae5e46bf649223f705c13dd85ae))
+
+
+### Bug Fixes
+
+* **deps:** bump the minor-patch group in /dagster/mastr with 7 updates ([#122](https://github.com/chrismich-k/ktest-app/issues/122)) ([664cbbb](https://github.com/chrismich-k/ktest-app/commit/664cbbb44ba5508c58edfc110a256faa15bf7c61))
+* **deps:** bump the minor-patch group in /dagster/mastr with 7 updates ([#76](https://github.com/chrismich-k/ktest-app/issues/76)) ([90bc1e0](https://github.com/chrismich-k/ktest-app/commit/90bc1e066a5178f81d00975c45f7ecea9fc3ba3b))
+
 ## [0.1.1](https://github.com/chrismich-k/ktest-app/compare/dagster-mastr-v0.1.0...dagster-mastr-v0.1.1) (2026-12-11)
 
 

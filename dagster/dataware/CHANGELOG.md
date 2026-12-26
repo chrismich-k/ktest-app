@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0](https://github.com/chrismich-k/ktest-app/compare/dagster-dataware-v0.2.1...dagster-dataware-v0.3.0) (2026-12-26)
+
+
+### Features
+
+* **dagster:** run dataware dbt and Iceberg maintenance one at a time ([#64](https://github.com/chrismich-k/ktest-app/issues/64)) ([f4586b7](https://github.com/chrismich-k/ktest-app/commit/f4586b7213573dbe2a2b08af0e892cecf97c1ebf))
+* **dagster:** run the dataware image as an unprivileged user ([#68](https://github.com/chrismich-k/ktest-app/issues/68)) ([805578b](https://github.com/chrismich-k/ktest-app/commit/805578b260e8f854dc6e108def50602489ec92d7))
+
+
+### Bug Fixes
+
+* **dagster:** let dbt write its run artifacts in the dataware image ([#70](https://github.com/chrismich-k/ktest-app/issues/70)) ([822a95f](https://github.com/chrismich-k/ktest-app/commit/822a95fc794d160b4e3682f603baa1708589b086))
+* **deps:** bump the minor-patch group ([#116](https://github.com/chrismich-k/ktest-app/issues/116)) ([8ebea9d](https://github.com/chrismich-k/ktest-app/commit/8ebea9ddc7c9284824b6400e78453403cd9649b2))
+* **deps:** bump the minor-patch group ([#83](https://github.com/chrismich-k/ktest-app/issues/83)) ([f6bd67f](https://github.com/chrismich-k/ktest-app/commit/f6bd67fd7ce5434ffc8628f777f4adaf641384bf))
+
 ## [0.2.1](https://github.com/chrismich-k/ktest-app/compare/dagster-dataware-v0.2.0...dagster-dataware-v0.2.1) (2026-12-11)
 
 
