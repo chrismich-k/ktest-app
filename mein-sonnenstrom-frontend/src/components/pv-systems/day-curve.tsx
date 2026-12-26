@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   HourChart,
   HourTable,
@@ -49,14 +50,46 @@ const BATTERY: Series[] = [
   { key: "discharge", name: "Akku entladen", wrapped: "Akku ent\u00adladen" },
 ];
 
-const dayName = (day: string) =>
+const dayText = (day: string, options: Intl.DateTimeFormatOptions) =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", {
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
+    ...options,
     timeZone: "UTC",
   });
+
+const dayName = (day: string) =>
+  dayText(day, { day: "2-digit", month: "2-digit", year: "numeric" });
+
+function DayPicker({
+  day,
+  first,
+  last,
+  onPick,
+}: {
+  day: string;
+  first: string;
+  last: string;
+  onPick: (day: string) => void;
+}) {
+  // what is typed and not a day in the range yet, e.g. the year 0202
+  const [draft, setDraft] = useState<string>();
+  return (
+    <Input
+      type="date"
+      aria-label="Tag auswählen"
+      className="w-36 tabular-nums"
+      required
+      min={first}
+      max={last}
+      value={draft ?? day}
+      onChange={({ target: { value } }) => {
+        const valid = value >= first && value <= last;
+        setDraft(valid ? undefined : value);
+        if (valid) onPick(value);
+      }}
+      onBlur={() => setDraft(undefined)}
+    />
+  );
+}
 
 // the hours with sun, and one around them
 function productionRows({ hours }: DayCurve): HourRow[] {
@@ -173,32 +206,53 @@ export function DayCurveView({ system }: { system: PvSystem }) {
     view === "consumption" ||
     consumptionRows(curve).some(({ values }) => values.own !== null);
   const View = view === "consumption" ? Consumption : Production;
+  // while a day loads, the field already shows it
+  const shown = isPlaceholderData && day ? day : curve.day;
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <h4 className="mr-auto font-medium">Tagesverlauf</h4>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Tag davor"
-          disabled={!curve.previous_day || isPlaceholderData}
-          onClick={() => setDay(curve.previous_day ?? undefined)}
-        >
-          <ChevronLeft aria-hidden="true" />
-        </Button>
-        <span className="min-w-28 text-center tabular-nums">
-          {dayName(curve.day)}
-        </span>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label="Tag danach"
-          disabled={!curve.next_day || isPlaceholderData}
-          onClick={() => setDay(curve.next_day ?? undefined)}
-        >
-          <ChevronRight aria-hidden="true" />
-        </Button>
+        {curve.next_day && (
+          <Button variant="ghost" size="sm" onClick={() => setDay(undefined)}>
+            Neuester Tag
+          </Button>
+        )}
+        <div className="flex items-center gap-2">
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Tag davor"
+            disabled={!curve.previous_day || isPlaceholderData}
+            onClick={() => setDay(curve.previous_day ?? undefined)}
+          >
+            <ChevronLeft aria-hidden="true" />
+          </Button>
+          <span className="w-6 text-right">
+            {dayText(shown, { weekday: "short" })}
+          </span>
+          <DayPicker
+            day={shown}
+            first={curve.first_day}
+            last={curve.last_day}
+            onPick={setDay}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Tag danach"
+            disabled={!curve.next_day || isPlaceholderData}
+            onClick={() => setDay(curve.next_day ?? undefined)}
+          >
+            <ChevronRight aria-hidden="true" />
+          </Button>
+        </div>
       </div>
+      {day && !isPlaceholderData && day !== curve.day && (
+        <p role="status" className="text-muted-foreground">
+          Für den {dayName(day)} gibt es zu wenige Zählerstände. Gezeigt wird
+          der nächstgelegene Tag mit Daten.
+        </p>
+      )}
       {hasViews && (
         <div className="flex gap-1">
           {(["production", "consumption"] as const).map((name) => (

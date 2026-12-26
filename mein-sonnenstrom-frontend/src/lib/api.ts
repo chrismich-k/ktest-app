@@ -285,6 +285,8 @@ export type DayCurve = {
   day: string;
   previous_day: string | null;
   next_day: string | null;
+  first_day: string;
+  last_day: string;
   has_battery: boolean;
   hours: {
     start: string;
@@ -298,7 +300,7 @@ export type DayCurve = {
   }[];
 };
 
-// without a day the newest one
+// without a day the newest one, else the nearest one with readings
 export function useDayCurve({ id, location }: PvSystem, day?: string) {
   return useQuery({
     queryKey: ["day-curve", id, day, location?.latitude, location?.longitude],

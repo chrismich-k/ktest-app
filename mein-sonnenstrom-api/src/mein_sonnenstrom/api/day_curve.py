@@ -7,7 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import numpy as np
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter
 from pydantic import BaseModel
 from sqlalchemy import Date, func, select
 from sqlalchemy.orm import Session
@@ -54,6 +54,9 @@ class DayCurve(BaseModel):
     # the nearest days with many readings
     previous_day: date | None
     next_day: date | None
+    # the oldest and the newest of them
+    first_day: date
+    last_day: date
     # without the battery's energy the consumption would be wrong then
     has_battery: bool
     # local hours: 23 or 25 on the days summer time starts or ends
@@ -188,18 +191,17 @@ def read_day_curve(
     session: DbSession,
     day: date | None = None,
 ) -> DayCurve | None:
-    """Without `day` the newest one with many readings; None if there is
-    none."""
+    """Without `day` the newest one with many readings, else the nearest one
+    to `day` (the earlier of two); None if there is none."""
     system = get_system(session, user, system_id)
     days = _days_with_readings(session, system_id)
     if not days:
         return None
     if day is None:
         day = days[-1]
-    elif day not in days:
-        raise HTTPException(
-            status.HTTP_404_NOT_FOUND, "not enough readings on this day"
-        )
+    else:
+        wanted = day
+        day = min(days, key=lambda found: abs(found - wanted))
     i = days.index(day)
     bounds = _hour_bounds(day)
     metered, feed_in, grid_import, charge, discharge = (
@@ -218,6 +220,8 @@ def read_day_curve(
         day=day,
         previous_day=days[i - 1] if i > 0 else None,
         next_day=days[i + 1] if i + 1 < len(days) else None,
+        first_day=days[0],
+        last_day=days[-1],
         has_battery=_has_battery(session, system_id, bounds[-1]),
         hours=[
             Hour(

@@ -12,8 +12,10 @@ MIDNIGHT = datetime(2026, 3, 1, 23, tzinfo=UTC)
 NOON = 12 * 4
 
 
-def add(owned: Owned, meter: str, states: dict[int, float]) -> None:
-    """States by the number of quarter hours since midnight."""
+def add(
+    owned: Owned, meter: str, states: dict[int, float], days: int = 0
+) -> None:
+    """States by the number of quarter hours since midnight, `days` later."""
     response = owned.owner.post(
         owned.path(READINGS),
         json={
@@ -21,7 +23,7 @@ def add(owned: Owned, meter: str, states: dict[int, float]) -> None:
                 {
                     "meter": meter,
                     "read_at": (
-                        MIDNIGHT + timedelta(minutes=15 * quarter)
+                        MIDNIGHT + timedelta(days=days, minutes=15 * quarter)
                     ).isoformat(),
                     "energy_kwh": energy,
                 }
@@ -32,9 +34,9 @@ def add(owned: Owned, meter: str, states: dict[int, float]) -> None:
     assert response.status_code == 201, response.text
 
 
-def curve(owned: Owned) -> dict[str, Any]:
+def curve(owned: Owned, day: str | None = DAY) -> dict[str, Any]:
     response = owned.owner.get(
-        owned.path(SYSTEM + "/day-curve"), params={"day": DAY}
+        owned.path(SYSTEM + "/day-curve"), params={"day": day} if day else {}
     )
     assert response.status_code == 200, response.text
     return response.json()
@@ -114,3 +116,34 @@ def test_day_before_the_battery(owner: TestClient) -> None:
     # the first reading at the end of the day
     add(owned, "battery_charge", {96: 0})
     assert curve(owned)["has_battery"] is False
+
+
+def test_nearest_day_with_readings(owner: TestClient) -> None:
+    owned = Owned(owner)
+    # 2, 6 and 7 March; the last state of a day is before midnight
+    for days in (0, 4, 5):
+        add(
+            owned,
+            "production",
+            {q: 200 + 100 * days + q for q in range(1, 96)},
+            days=days,
+        )
+    for wanted, shown in {
+        None: "2026-03-07",
+        "2026-03-06": "2026-03-06",
+        "2026-03-03": "2026-03-02",
+        "2026-03-04": "2026-03-02",
+        "2026-03-05": "2026-03-06",
+        "2020-01-01": "2026-03-02",
+        "2030-01-01": "2026-03-07",
+    }.items():
+        assert curve(owned, wanted)["day"] == shown, wanted
+    middle = curve(owned, "2026-03-06")
+    assert (middle["previous_day"], middle["next_day"]) == (
+        "2026-03-02",
+        "2026-03-07",
+    )
+    assert (middle["first_day"], middle["last_day"]) == (
+        "2026-03-02",
+        "2026-03-07",
+    )
