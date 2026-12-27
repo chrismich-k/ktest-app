@@ -1,63 +1,28 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { BarChart, Legend, ValueTable } from "@/components/pv-systems/bar-chart";
+import {
+  CurveSection,
+  type CurveProps,
+} from "@/components/pv-systems/curve-section";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  HourChart,
-  HourTable,
-  Legend,
-} from "@/components/pv-systems/hour-chart";
-import { useDayCurve, type DayCurve, type PvSystem } from "@/lib/api";
+import { useDayCurve, type DayCurve } from "@/lib/api";
 import {
   consumptionRows,
+  consumptionSeries,
   consumptionTotals,
-  type HourRow,
-  type Series,
-} from "@/lib/day-curve";
-
-const PRODUCTION = [
-  { key: "metered_kwh", name: "Gemessen", color: "bg-series-1" },
-  { key: "computed_kwh", name: "Berechnet", color: "bg-series-2" },
-  { key: "forecast_kwh", name: "Prognose", color: "bg-series-3" },
-] as const;
-
-const OWN: Series = {
-  key: "own",
-  name: "Eigenverbrauch",
-  wrapped: "Eigen\u00adverbrauch",
-  color: "bg-series-3",
-};
-const IMPORT: Series = {
-  key: "import",
-  name: "Netzbezug",
-  color: "bg-series-2",
-};
-const FEED_IN: Series = {
-  key: "feed_in",
-  name: "Einspeisung",
-  wrapped: "Ein\u00adspeisung",
-  color: "bg-series-1",
-};
-const CONSUMPTION = [
-  { key: "consumption", name: "Verbrauch" },
-  OWN,
-  IMPORT,
+  dayName,
   FEED_IN,
-];
-// listed, not drawn: the bars show what the house used and what was fed in
-const BATTERY: Series[] = [
-  { key: "charge", name: "Akku geladen", wrapped: "Akku ge\u00adladen" },
-  { key: "discharge", name: "Akku entladen", wrapped: "Akku ent\u00adladen" },
-];
+  HOURS,
+  IMPORT,
+  OWN,
+  PRODUCTION,
+  weekday,
+  type Row,
+} from "@/lib/energy-curves";
 
-const dayText = (day: string, options: Intl.DateTimeFormatOptions) =>
-  new Date(`${day}T12:00:00Z`).toLocaleDateString("de-DE", {
-    ...options,
-    timeZone: "UTC",
-  });
-
-const dayName = (day: string) =>
-  dayText(day, { day: "2-digit", month: "2-digit", year: "numeric" });
+type Hour = DayCurve["hours"][number];
 
 function DayPicker({
   day,
@@ -92,8 +57,8 @@ function DayPicker({
 }
 
 // the hours with sun, and one around them
-function productionRows({ hours }: DayCurve): HourRow[] {
-  const rows = hours.map(({ start, ...values }) => ({ start, values }));
+function productionRows({ hours }: DayCurve): Row[] {
+  const rows: Row[] = hours.map(({ start, ...values }) => ({ start, values }));
   const lit = rows.flatMap(({ values }, i) =>
     PRODUCTION.some(({ key }) => (values[key] ?? 0) > 0.005) ? [i] : [],
   );
@@ -103,8 +68,8 @@ function productionRows({ hours }: DayCurve): HourRow[] {
 
 // a series' sum if no hour of the day misses it
 function total(
-  hours: DayCurve["hours"],
-  key: (typeof PRODUCTION)[number]["key"],
+  hours: Hour[],
+  key: "metered_kwh" | "computed_kwh" | "forecast_kwh",
 ) {
   if (hours.some((hour) => hour[key] === null)) return null;
   return hours.reduce((sum, hour) => sum + (hour[key] ?? 0), 0);
@@ -117,20 +82,26 @@ function Production({
   curve: DayCurve;
   asTable: boolean;
 }) {
-  const listed = [...PRODUCTION];
   const rows = productionRows(curve);
   return (
     <>
       <Legend
-        listed={listed}
-        totals={Object.fromEntries(
-          listed.map(({ key }) => [key, total(curve.hours, key)]),
-        )}
+        listed={PRODUCTION}
+        totals={{
+          metered_kwh: total(curve.hours, "metered_kwh"),
+          computed_kwh: total(curve.hours, "computed_kwh"),
+          forecast_kwh: total(curve.hours, "forecast_kwh"),
+        }}
       />
       {asTable ? (
-        <HourTable rows={rows} listed={listed} />
+        <ValueTable rows={rows} labels={HOURS} listed={PRODUCTION} />
       ) : (
-        <HourChart rows={rows} up={listed} listed={listed} />
+        <BarChart
+          rows={rows}
+          labels={HOURS}
+          up={PRODUCTION}
+          listed={PRODUCTION}
+        />
       )}
       <p className="text-xs text-muted-foreground">
         kWh je Stunde. Gemessen: aus den Zählerständen deines Geräts. Berechnet:
@@ -151,9 +122,7 @@ function Consumption({
 }) {
   const rows = consumptionRows(curve);
   const totals = consumptionTotals(curve);
-  const listed = curve.has_battery
-    ? [...CONSUMPTION, ...BATTERY]
-    : CONSUMPTION;
+  const listed = consumptionSeries(curve.has_battery);
   if (rows.every(({ values }) => values.own === null))
     return (
       <p className="text-muted-foreground">
@@ -171,10 +140,11 @@ function Consumption({
       )}
       <Legend listed={listed} totals={totals?.values ?? {}} />
       {asTable ? (
-        <HourTable rows={rows} listed={listed} />
+        <ValueTable rows={rows} labels={HOURS} listed={listed} />
       ) : (
-        <HourChart
+        <BarChart
           rows={rows}
+          labels={HOURS}
           up={[OWN, IMPORT]}
           down={FEED_IN}
           listed={listed}
@@ -195,83 +165,77 @@ function Consumption({
 }
 
 // Hours of a day with readings from a device; nothing without such a day.
-export function DayCurveView({ system }: { system: PvSystem }) {
-  const [day, setDay] = useState<string>();
-  const [asTable, setAsTable] = useState(false);
-  const [view, setView] = useState<"production" | "consumption">("production");
+export function DayCurveView({
+  system,
+  day,
+  onDay,
+  onPeriod,
+  ...shown
+}: CurveProps & {
+  day?: string;
+  onDay: (day?: string) => void;
+  // to the month of the day
+  onPeriod: (month: string) => void;
+}) {
   const { data: curve, isPlaceholderData } = useDayCurve(system, day);
   if (!curve) return null;
-  // only for those who have the other meters, too
-  const hasViews =
-    view === "consumption" ||
-    consumptionRows(curve).some(({ values }) => values.own !== null);
-  const View = view === "consumption" ? Consumption : Production;
   // while a day loads, the field already shows it
-  const shown = isPlaceholderData && day ? day : curve.day;
+  const picked = isPlaceholderData && day ? day : curve.day;
+  const Curve = shown.view === "consumption" ? Consumption : Production;
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <h4 className="mr-auto font-medium">Tagesverlauf</h4>
-        {curve.next_day && (
-          <Button variant="ghost" size="sm" onClick={() => setDay(undefined)}>
-            Neuester Tag
-          </Button>
-        )}
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Tag davor"
-            disabled={!curve.previous_day || isPlaceholderData}
-            onClick={() => setDay(curve.previous_day ?? undefined)}
-          >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
-          <span className="w-6 text-right">
-            {dayText(shown, { weekday: "short" })}
-          </span>
-          <DayPicker
-            day={shown}
-            first={curve.first_day}
-            last={curve.last_day}
-            onPick={setDay}
-          />
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Tag danach"
-            disabled={!curve.next_day || isPlaceholderData}
-            onClick={() => setDay(curve.next_day ?? undefined)}
-          >
-            <ChevronRight aria-hidden="true" />
-          </Button>
-        </div>
-      </div>
+    <CurveSection
+      {...shown}
+      title="Tagesverlauf"
+      period="day"
+      onPeriod={() => onPeriod(curve.day.slice(0, 7))}
+      // only for those who have the other meters, too
+      hasConsumption={consumptionRows(curve).some(
+        ({ values }) => values.own !== null,
+      )}
+      navigation={
+        <>
+          {curve.next_day && (
+            <Button variant="ghost" size="sm" onClick={() => onDay(undefined)}>
+              Neuester Tag
+            </Button>
+          )}
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Tag davor"
+              disabled={!curve.previous_day || isPlaceholderData}
+              onClick={() => onDay(curve.previous_day ?? undefined)}
+            >
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            <span className="w-6 text-right">{weekday(picked)}</span>
+            <DayPicker
+              day={picked}
+              first={curve.first_day}
+              last={curve.last_day}
+              onPick={onDay}
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Tag danach"
+              disabled={!curve.next_day || isPlaceholderData}
+              onClick={() => onDay(curve.next_day ?? undefined)}
+            >
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </div>
+        </>
+      }
+    >
       {day && !isPlaceholderData && day !== curve.day && (
         <p role="status" className="text-muted-foreground">
           Für den {dayName(day)} gibt es zu wenige Zählerstände. Gezeigt wird
           der nächstgelegene Tag mit Daten.
         </p>
       )}
-      {hasViews && (
-        <div className="flex gap-1">
-          {(["production", "consumption"] as const).map((name) => (
-            <Button
-              key={name}
-              variant={view === name ? "secondary" : "ghost"}
-              size="sm"
-              aria-pressed={view === name}
-              onClick={() => setView(name)}
-            >
-              {name === "production" ? "Erzeugung" : "Verbrauch"}
-            </Button>
-          ))}
-        </div>
-      )}
-      <View curve={curve} asTable={asTable} />
-      <Button variant="ghost" size="sm" onClick={() => setAsTable(!asTable)}>
-        {asTable ? "Als Diagramm" : "Als Tabelle"}
-      </Button>
-    </div>
+      <Curve curve={curve} asTable={shown.asTable} />
+    </CurveSection>
   );
 }

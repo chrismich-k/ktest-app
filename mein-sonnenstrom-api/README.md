@@ -192,6 +192,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   have readings that day;
   without `day` the newest such day, else the nearest one to `day`; with the
   oldest and the newest such day
+- `GET /api/me/pv-systems/{id}/month-curve?month=2026-12`: the same per day
+  of a month, and all months with such days; the newest day may count until
+  the last full hour only that all its meters have (`until`)
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key

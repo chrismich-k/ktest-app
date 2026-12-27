@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DayCurveView } from "@/components/pv-systems/day-curve";
+import { EnergyCurves } from "@/components/pv-systems/energy-curves";
 import { useComparison, type PvSystem } from "@/lib/api";
 import { formatDate, formatNumber } from "@/lib/format";
 import { toLocalTime } from "@/lib/meter-readings";
@@ -46,7 +46,7 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
           "Für einen Abgleich brauchen wir noch mehr Zählerstände, bisher rechnen wir überwiegend mit typischen Werten."
         )}
       </p>
-      <DayCurveView system={system} />
+      <EnergyCurves system={system} />
       <h4 className="font-medium">Zwischen den Ablesungen</h4>
       <div className="relative overflow-x-auto">
         <table className="w-full text-xs sm:text-sm">

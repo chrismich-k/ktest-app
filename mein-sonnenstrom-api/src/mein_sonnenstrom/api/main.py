@@ -19,6 +19,7 @@ from mein_sonnenstrom.api import (
     login_deletion,
     mastr_units,
     meter_readings,
+    month_curve,
     pv_systems,
 )
 from mein_sonnenstrom.api.auth import CurrentUser, User
@@ -53,6 +54,7 @@ me.include_router(device_keys.router)
 me.include_router(forecast.router)
 me.include_router(comparison.router)
 me.include_router(day_curve.router)
+me.include_router(month_curve.router)
 me.include_router(mastr_units.router)
 me.include_router(export.router)
 api.include_router(locations.router)

@@ -312,6 +312,35 @@ export function useDayCurve({ id, location }: PvSystem, day?: string) {
   });
 }
 
+// the same per day of a month
+export type MonthCurve = {
+  month: string; // yyyy-mm
+  months: string[]; // all with data
+  has_battery: boolean;
+  until: string | null; // the newest day counts until then, if not complete
+  days: ({ day: string } & Omit<DayCurve["hours"][number], "start">)[];
+};
+
+// without a month the newest one
+export function useMonthCurve({ id, location }: PvSystem, month?: string) {
+  return useQuery({
+    // starts as that of the days: new readings change both
+    queryKey: [
+      "day-curve",
+      id,
+      "month",
+      month,
+      location?.latitude,
+      location?.longitude,
+    ],
+    queryFn: () =>
+      request<MonthCurve | null>(
+        `${pvSystems}/${id}/month-curve${month ? `?month=${month}` : ""}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
 const meterReadings = (systemId: string) =>
   `${pvSystems}/${systemId}/meter-readings`;
 

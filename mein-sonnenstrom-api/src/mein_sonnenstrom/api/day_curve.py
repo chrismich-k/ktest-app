@@ -63,7 +63,7 @@ class DayCurve(BaseModel):
     hours: list[Hour]
 
 
-def _days_with_readings(session: Session, system_id: uuid.UUID) -> list[date]:
+def days_with_readings(session: Session, system_id: uuid.UUID) -> list[date]:
     day = func.date(
         func.timezone(LOCAL_TIME.key, MeterReading.read_at), type_=Date
     )
@@ -83,22 +83,26 @@ def _days_with_readings(session: Session, system_id: uuid.UUID) -> list[date]:
     ]
 
 
-def _hour_bounds(day: date) -> list[datetime]:
-    # in UTC: the difference of two local times ignores summer time
-    first, last = (
-        datetime.combine(d, datetime.min.time(), LOCAL_TIME).astimezone(UTC)
-        for d in (day, day + timedelta(days=1))
-    )
+def midnight(day: date) -> datetime:
+    """Start of the local day, in UTC: the difference of two local times
+    ignores summer time."""
+    start = datetime.combine(day, datetime.min.time(), LOCAL_TIME)
+    return start.astimezone(UTC)
+
+
+def hour_bounds(first: datetime, last: datetime) -> list[datetime]:
     hours = round((last - first).total_seconds() / 3600)
     return [first + timedelta(hours=i) for i in range(hours + 1)]
 
 
-def _metered(
+def metered_energy(
     session: Session,
     system_id: uuid.UUID,
     meter: Meter,
     bounds: list[datetime],
+    max_gap: timedelta = MAX_GAP,
 ) -> list[float | None]:
+    """Between each two of the bounds; None where readings are missing."""
     columns = select(MeterReading.read_at, MeterReading.energy_kwh).where(
         MeterReading.pv_system_id == system_id,
         MeterReading.meter == meter,
@@ -122,7 +126,7 @@ def _metered(
         if e0 == e1:
             # the meter stood still, e.g. at night, also over long gaps
             return e0
-        if t1 - t0 > MAX_GAP:
+        if t1 - t0 > max_gap:
             return None
         return e0 + (e1 - e0) * ((t - t0) / (t1 - t0))
 
@@ -133,30 +137,25 @@ def _metered(
     ]
 
 
-def _has_battery(
-    session: Session, system_id: uuid.UUID, until: datetime
-) -> bool:
-    """Whether it had one by then: known from the first reading of it."""
-    found = session.scalar(
-        select(MeterReading.id)
-        .where(
+def battery_since(session: Session, system_id: uuid.UUID) -> datetime | None:
+    """The first reading of a battery; None without one."""
+    return session.scalar(
+        select(func.min(MeterReading.read_at)).where(
             MeterReading.pv_system_id == system_id,
             MeterReading.meter.in_(
                 (Meter.BATTERY_CHARGE, Meter.BATTERY_DISCHARGE)
             ),
-            MeterReading.read_at < until,
         )
-        .limit(1)
     )
-    return found is not None
 
 
-def _computed(
+def computed_energy(
     session: Session,
     system: PvSystem,
     source: Source,
     bounds: list[datetime],
 ) -> list[float | None]:
+    """Per hour; None where the weather is missing."""
     place = weather_location(session, system)
     if place is None or not system.arrays:
         return [None] * (len(bounds) - 1)
@@ -194,7 +193,7 @@ def read_day_curve(
     """Without `day` the newest one with many readings, else the nearest one
     to `day` (the earlier of two); None if there is none."""
     system = get_system(session, user, system_id)
-    days = _days_with_readings(session, system_id)
+    days = days_with_readings(session, system_id)
     if not days:
         return None
     if day is None:
@@ -203,9 +202,9 @@ def read_day_curve(
         wanted = day
         day = min(days, key=lambda found: abs(found - wanted))
     i = days.index(day)
-    bounds = _hour_bounds(day)
+    bounds = hour_bounds(midnight(day), midnight(day + timedelta(days=1)))
     metered, feed_in, grid_import, charge, discharge = (
-        _metered(session, system_id, meter, bounds)
+        metered_energy(session, system_id, meter, bounds)
         for meter in (
             Meter.PRODUCTION,
             Meter.FEED_IN,
@@ -214,15 +213,16 @@ def read_day_curve(
             Meter.BATTERY_DISCHARGE,
         )
     )
-    computed = _computed(session, system, Source.SATELLITE, bounds)
-    forecast = _computed(session, system, Source.DAY_AHEAD, bounds)
+    since = battery_since(session, system_id)
+    computed = computed_energy(session, system, Source.SATELLITE, bounds)
+    forecast = computed_energy(session, system, Source.DAY_AHEAD, bounds)
     return DayCurve(
         day=day,
         previous_day=days[i - 1] if i > 0 else None,
         next_day=days[i + 1] if i + 1 < len(days) else None,
         first_day=days[0],
         last_day=days[-1],
-        has_battery=_has_battery(session, system_id, bounds[-1]),
+        has_battery=since is not None and since < bounds[-1],
         hours=[
             Hour(
                 start=start,

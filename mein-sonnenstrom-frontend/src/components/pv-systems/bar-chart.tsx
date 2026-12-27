@@ -1,15 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { formatNumber } from "@/lib/format";
 import {
   formatKwh,
-  hourOf,
   scale,
-  type HourRow,
+  type Labels,
+  type Row,
   type Series,
-} from "@/lib/day-curve";
-
-const hourName = (row: HourRow) =>
-  `${hourOf(row.start)} bis ${(hourOf(row.start) + 1) % 24} Uhr`;
+} from "@/lib/energy-curves";
 
 function Bar({
   value,
@@ -31,23 +28,29 @@ function Bar({
   );
 }
 
-// Bars for each hour: those of `up` side by side, or stacked with the first
-// one at the bottom; that of `down` hangs below zero. `listed` is what the
-// tooltip shows.
-export function HourChart({
+// Bars for each row, an hour or a day: those of `up` side by side, or stacked
+// with the first one at the bottom; that of `down` hangs below zero. `listed`
+// is what the tooltip shows. With `onPick` a click on a row picks it.
+export function BarChart({
   rows,
+  labels,
   up,
   down,
   listed,
   stacked = false,
+  onPick,
 }: {
-  rows: HourRow[];
+  rows: Row[];
+  labels: Labels;
   up: Series[];
   down?: Series;
   listed: Series[];
   stacked?: boolean;
+  onPick?: (row: Row) => void;
 }) {
   const [active, setActive] = useState<number>();
+  // a finger has no hover: its first tap shows the values, the second picks
+  const tapped = useRef(false);
   const heights = rows.map(({ values }) => {
     const bars = up.map(({ key }) => values[key] ?? 0);
     return stacked ? bars.reduce((a, b) => a + b, 0) : Math.max(...bars);
@@ -58,7 +61,8 @@ export function HourChart({
   );
   const range = top + bottom;
   const zero = (bottom / range) * 100;
-  const every = rows.length > 12 ? 2 : 1;
+  const every = Math.ceil(rows.length / 12);
+  const gap = rows.length > 24 ? "gap-px" : "gap-[2px]";
   const shown = active === undefined ? undefined : rows[active];
   return (
     <div className="relative pt-2 pl-8">
@@ -82,18 +86,30 @@ export function HourChart({
             <div
               key={row.start}
               tabIndex={0}
-              role="img"
-              aria-label={`${hourName(row)}: ${listed
+              role={onPick ? "button" : "img"}
+              aria-label={`${labels.name(row)}: ${listed
                 .map(({ key, name }) => `${name} ${formatKwh(row.values[key])}`)
                 .join(", ")}`}
               onMouseEnter={() => setActive(i)}
               onFocus={() => setActive(i)}
               onBlur={() => setActive(undefined)}
-              className={`flex h-full flex-1 flex-col items-center outline-none focus-visible:bg-muted ${active === i ? "bg-muted" : ""}`}
+              onPointerDown={({ pointerType }) => {
+                tapped.current = pointerType === "touch" && active !== i;
+              }}
+              onClick={() => {
+                if (!tapped.current) onPick?.(row);
+              }}
+              onKeyDown={(event) => {
+                if (!onPick || (event.key !== "Enter" && event.key !== " "))
+                  return;
+                event.preventDefault(); // no scrolling
+                onPick(row);
+              }}
+              className={`flex h-full flex-1 flex-col items-center outline-none focus-visible:bg-muted ${active === i ? "bg-muted" : ""} ${onPick ? "cursor-pointer" : ""}`}
             >
-              {/* a width in percent refers to the hour, padding would not */}
+              {/* a width in percent refers to the row, padding would not */}
               <div
-                className={`flex w-4/5 gap-[2px] ${stacked ? "flex-col-reverse items-center" : "items-end justify-center"}`}
+                className={`flex w-4/5 ${gap} ${stacked ? "flex-col-reverse items-center" : "items-end justify-center"}`}
                 style={{ height: `${100 - zero}%` }}
               >
                 {up.map(({ key, color }) =>
@@ -144,7 +160,7 @@ export function HourChart({
         {shown && active !== undefined && (
           <div
             className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-2 py-1.5 text-xs shadow-md"
-            // beside the hour, but on narrow screens never beyond the edge:
+            // beside the row, but on narrow screens never beyond the edge:
             // it is less than 12rem wide
             style={
               active < rows.length / 2
@@ -156,7 +172,7 @@ export function HourChart({
                   }
             }
           >
-            <p className="font-medium">{hourName(shown)}</p>
+            <p className="font-medium">{labels.name(shown)}</p>
             {listed.map(({ key, name, color }) => (
               <p
                 key={key}
@@ -175,7 +191,7 @@ export function HourChart({
       <div className="flex text-[10px] text-muted-foreground tabular-nums">
         {rows.map((row, i) => (
           <span key={row.start} className="flex-1 text-center">
-            {i % every === 0 ? hourOf(row.start) : ""}
+            {i % every === 0 ? labels.tick(row) : ""}
           </span>
         ))}
       </div>
@@ -183,12 +199,16 @@ export function HourChart({
   );
 }
 
-export function HourTable({
+export function ValueTable({
   rows,
+  labels,
   listed,
+  onPick,
 }: {
-  rows: HourRow[];
+  rows: Row[];
+  labels: Labels;
   listed: Series[];
+  onPick?: (row: Row) => void;
 }) {
   return (
     <div className="relative overflow-x-auto">
@@ -196,7 +216,7 @@ export function HourTable({
         <thead className="text-muted-foreground">
           <tr>
             <th scope="col" className="py-1 text-left align-bottom font-normal">
-              Stunde
+              {labels.column}
             </th>
             {listed.map(({ key, name, wrapped }) => (
               <th
@@ -212,7 +232,19 @@ export function HourTable({
         <tbody className="divide-y border-t">
           {rows.map((row) => (
             <tr key={row.start}>
-              <td className="py-1">{hourOf(row.start)} Uhr</td>
+              <td className="py-1">
+                {onPick ? (
+                  <button
+                    type="button"
+                    className="cursor-pointer whitespace-nowrap underline"
+                    onClick={() => onPick(row)}
+                  >
+                    {labels.cell(row)}
+                  </button>
+                ) : (
+                  labels.cell(row)
+                )}
+              </td>
               {listed.map(({ key }) => {
                 const value = row.values[key];
                 return (
@@ -231,7 +263,7 @@ export function HourTable({
   );
 }
 
-// `totals` are the sums of the day, null where hours are missing.
+// `totals` are the sums of all rows, null where some are missing.
 export function Legend({
   listed,
   totals,
