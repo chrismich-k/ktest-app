@@ -46,6 +46,7 @@ WITHOUT_LOGIN = {
     ("GET", "/api/login-deletion"),
     # needs a device key
     ("POST", "/api/device/meter-readings"),
+    ("GET", "/api/device/meter-readings/last"),
 }
 
 ENDPOINTS = [
@@ -184,7 +185,7 @@ def test_parts_of_other_systems_are_unknown(
     assert owned.state() == before
 
 
-def test_device_key_only_adds_to_its_system(
+def test_device_key_is_only_for_readings_of_its_system(
     owned: Owned, stranger: TestClient, anonymous: TestClient
 ) -> None:
     other = Owned(stranger)
@@ -198,6 +199,15 @@ def test_device_key_only_adds_to_its_system(
     assert (sent.status_code, sent.json()["added"]) == (200, 1)
     assert len(owned.owner.get(owned.path(READINGS)).json()) == 2
     assert other.state() == before
+    last = anonymous.get(
+        "/api/device/meter-readings/last", headers=headers
+    ).json()
+    assert [r["energy_kwh"] for r in last] == [
+        max(
+            r["energy_kwh"]
+            for r in owned.owner.get(owned.path(READINGS)).json()
+        )
+    ]
     # it is no login
     assert anonymous.get(SYSTEMS, headers=headers).status_code == 401
     # and without a valid one nothing is stored
@@ -208,6 +218,11 @@ def test_device_key_only_adds_to_its_system(
             json=BODIES["POST", READINGS],
         )
         assert sent.status_code == 401
+        last = anonymous.get(
+            "/api/device/meter-readings/last",
+            headers={"Authorization": wrong},
+        )
+        assert last.status_code == 401
 
 
 @pytest.mark.parametrize(

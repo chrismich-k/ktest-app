@@ -78,3 +78,40 @@ def test_only_the_pv_meters_are_limited_by_its_power(
     }
     assert ("grid_import", 1021) in states
     assert ("feed_in", 120) not in states
+
+
+def test_last_readings(owner: TestClient) -> None:
+    owned = Owned(owner)
+    other = owner.post(owned.path(KEYS), json={"name": "Meter"}).json()["key"]
+
+    def last(**params: str) -> Any:
+        response = client_with(None).get(
+            "/api/device/meter-readings/last",
+            headers={"Authorization": f"Bearer {other}"},
+            params=params,
+        )
+        if not response.is_success:
+            return response.status_code
+        return {
+            r["meter"]: (r["read_at"], r["energy_kwh"])
+            for r in response.json()
+        }
+
+    # also what somebody else has added
+    midnight, noon = "2026-03-01T23:00:00Z", "2026-03-02T11:00:00Z"
+    send(
+        owned.device_key,
+        ("production", midnight, 200),
+        ("production", noon, 201.5),
+        ("battery_charge", noon, 0),
+    )
+    assert last() == {
+        "production": (noon, 201.5),
+        "battery_charge": (noon, 0),
+    }
+    assert last(until="2026-03-02T00:00:00+01:00") == {
+        "production": (midnight, 200)
+    }
+    assert last(until="1999-01-01T00:00:00Z") == {}
+    # local time or UTC?
+    assert last(until="2026-03-02T00:00:00") == 422

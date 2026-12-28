@@ -1,6 +1,7 @@
 """Keys for devices that send meter readings without a user's login.
 
-A key belongs to one PV system and can do nothing but add readings to it.
+A key belongs to one PV system. All it can do is add readings to it and get
+the last ones, to continue from there.
 The owner sees it once; only its hash is stored. A plain hash is enough, as
 the key is random and too long to guess.
 """

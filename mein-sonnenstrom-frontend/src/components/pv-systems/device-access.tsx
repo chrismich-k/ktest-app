@@ -136,7 +136,7 @@ export function DeviceAccess({
         <p className="text-muted-foreground">
           Mit einem Schlüssel kann ein Gerät oder Skript Zählerstände selbst
           senden. Er gilt nur für diese Anlage und kann nur Zählerstände
-          hinzufügen. Gib jedem Gerät einen eigenen.
+          hinzufügen und die letzten abfragen. Gib jedem Gerät einen eigenen.
         </p>
       </div>
       {isPending && <p className="text-muted-foreground">Lade …</p>}
