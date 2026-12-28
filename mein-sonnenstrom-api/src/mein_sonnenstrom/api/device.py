@@ -1,11 +1,14 @@
-"""What devices send: /api/device/meter-readings, with a device key."""
+"""What devices send, and where they left off: /api/device/meter-readings,
+with a device key."""
 
 from bisect import bisect_left
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
-from pydantic import BaseModel, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
+from sqlalchemy import select
 
 from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.device_keys import DeviceSystem
@@ -16,7 +19,7 @@ from mein_sonnenstrom.api.meter_readings import (
     add_states,
     states_around,
 )
-from mein_sonnenstrom.api.models import Meter, PvSystem
+from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
 
 router = APIRouter(prefix="/device")
 
@@ -124,3 +127,35 @@ def receive_readings(
         unchanged=len(data.readings) - added - rejected,
         rejected=rejected,
     )
+
+
+class LastReading(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    meter: Meter
+    read_at: datetime
+    energy_kwh: float
+
+
+@router.get("/meter-readings/last", response_model=list[LastReading])
+def last_readings(
+    system_id: DeviceSystem,
+    session: DbSession,
+    until: AwareDatetime | None = None,
+) -> list[MeterReading]:
+    """The newest reading of each meter that has one, or the newest up to
+    `until`. So a device can continue without a memory of its own."""
+    readings = []
+    for meter in Meter:
+        query = select(MeterReading).where(
+            MeterReading.pv_system_id == system_id,
+            MeterReading.meter == meter,
+        )
+        if until is not None:
+            query = query.where(MeterReading.read_at <= until)
+        newest = session.scalar(
+            query.order_by(MeterReading.read_at.desc()).limit(1)
+        )
+        if newest is not None:
+            readings.append(newest)
+    return readings

@@ -49,8 +49,8 @@ add columns, and drop old ones in a later release.
 
 A device, e.g. a script that reads a data logger, can send readings itself.
 The owner creates a key for each device of the PV system on the page; it is
-shown once, only its hash is stored, and it can only add readings to this PV
-system. `meter` is `production`, `feed_in` (OBIS 2.8.0 of the electricity
+shown once, only its hash is stored, and all it can do is add readings to
+this PV system and get its last ones. `meter` is `production`, `feed_in` (OBIS 2.8.0 of the electricity
 meter), `grid_import` (1.8.0), `battery_charge` or `battery_discharge`.
 
 ```sh
@@ -64,6 +64,11 @@ The answer counts `added`, `unchanged` (already stored) and `rejected`
 readings. Rejected ones would let the meter run backwards or need more power
 than the modules have (grid import: than a house connection has); unlike an import on the page, they do not stop the
 others. So a device can simply send everything it is not sure about again.
+
+A device that has no memory of its own can ask where to continue:
+`/api/device/meter-readings/last` answers with the newest reading of each
+meter that has one, with `?until=2026-12-20T00:00:00Z` with the newest up to
+that time (an offset is required).
 
 On days with many readings only the first one is shown and used for the
 calibration.
@@ -206,6 +211,7 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   `export.py`: JSON with all data and a CSV file per meter, which the page
   can import again. New columns about a user belong in there, too.
 - `POST /api/device/meter-readings`: readings sent by a device
+- `GET /api/device/meter-readings/last?until=...`: newest reading per meter
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR
   does not answer
