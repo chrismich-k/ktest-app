@@ -174,7 +174,7 @@ def update_history(
     series = session.get(WeatherSeries, (place.id, source))
 
     def load(first: date, last: date) -> list[Hour]:
-        budget.spend(cost(first, last) * (2 if source == "satellite" else 1))
+        budget.spend(cost(source, first, last))
         hours = fetch(source, place.latitude, place.longitude, first, last)
         store(session, place.id, source, hours)
         return hours

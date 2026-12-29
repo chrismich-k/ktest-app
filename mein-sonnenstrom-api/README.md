@@ -101,6 +101,11 @@ The two historical series start with the first reading of a production meter
 at the location; without readings only the forecast is loaded. Factors that
 fit the metered energy to one source do not fit another, so never mix them.
 
+- The satellite sees clouds shifted against the ground, so its radiation is
+  taken 4 km north and 3 km west of the location, as the weighted mean of the
+  four cells (0.05 degrees) around that point. Open-Meteo names these cells
+  by their south-west corner, not by their centre (`satellite_cells` in
+  `open_meteo.py`).
 - License: CC BY 4.0, to be named where the data is shown. The free API is
   only for non-commercial use and limited to 10,000 calls per day.
 - Privacy: Open-Meteo only gets the rounded coordinates. Locations without a

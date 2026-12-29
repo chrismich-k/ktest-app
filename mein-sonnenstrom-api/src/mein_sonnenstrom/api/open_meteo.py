@@ -7,6 +7,7 @@ several calls (`cost`).
 
 import http.client
 import json
+import math
 import time
 import urllib.error
 import urllib.parse
@@ -30,6 +31,14 @@ RADIATION = (
     "diffuse_radiation",
 )
 AIR = ("temperature_2m", "wind_speed_10m")
+# degrees, cells of the satellite data
+SATELLITE_GRID = 0.05
+# The satellite looks from the south, so it sees clouds too far north; and
+# its images lie a bit to the west, for unknown reasons. Fitted to stations
+# of the DWD all over Germany, 2023 to 2026: the error of the hours falls by
+# 8 %, together with the mean of four cells.
+SATELLITE_NORTH_KM, SATELLITE_WEST_KM = 4, 3
+KM_PER_DEGREE = 111.2
 
 
 class Source(StrEnum):
@@ -64,9 +73,16 @@ class Hour:
     wind_speed: float
 
 
-def cost(first: date, last: date) -> float:
+def _request_cost(first: date, last: date) -> float:
     """Calls a request for up to ten variables counts as."""
     return max(1.0, ((last - first).days + 1) / 14)
+
+
+def cost(source: Source, first: date, last: date) -> float:
+    """Calls `fetch` counts as, at most."""
+    # radiation of four cells, and the air
+    requests = 5 if source == Source.SATELLITE else 1
+    return requests * _request_cost(first, last)
 
 
 def _rejected(error: urllib.error.HTTPError) -> OpenMeteoError:
@@ -114,6 +130,7 @@ def _hourly(
     last: date,
     variables: tuple[str, ...],
     model: str | None,
+    cell_selection: str | None = None,
 ) -> dict[datetime, list[float | None]]:
     query = {
         "latitude": latitude,
@@ -126,12 +143,14 @@ def _hourly(
     }
     if model:
         query["models"] = model
+    if cell_selection:
+        query["cell_selection"] = cell_selection
     answer = _get(
         f"https://{host}.open-meteo.com/v1/{path}"
         f"?{urllib.parse.urlencode(query)}"
     )
     # so that a long history does not use up the limit per minute
-    time.sleep(cost(first, last) * 60 / CALLS_PER_MINUTE)
+    time.sleep(_request_cost(first, last) * 60 / CALLS_PER_MINUTE)
     try:
         hourly = answer["hourly"]
         columns = [hourly[name] for name in variables]
@@ -143,6 +162,72 @@ def _hourly(
         return dict(zip(times, map(list, rows), strict=True))
     except (KeyError, TypeError, ValueError) as e:
         raise OpenMeteoError("unexpected answer") from e
+
+
+def satellite_cells(
+    latitude: float, longitude: float
+) -> list[tuple[float, float, float]]:
+    """The satellite's cells around the place whose radiation it shows for
+    this one: what to ask for (latitude, longitude), and the weight.
+
+    Open-Meteo takes the south-west corner of these cells for their centre,
+    so this is what to ask for; the weights count from the true centres."""
+    east = -SATELLITE_WEST_KM / math.cos(math.radians(latitude))
+
+    def neighbours(degrees: float) -> list[tuple[float, float]]:
+        cells = degrees / SATELLITE_GRID - 0.5
+        low = math.floor(cells)
+        return [
+            (round(low * SATELLITE_GRID, 2), 1 - (cells - low)),
+            (round((low + 1) * SATELLITE_GRID, 2), cells - low),
+        ]
+
+    return [
+        (south, west, a * b)
+        for south, a in neighbours(
+            latitude + SATELLITE_NORTH_KM / KM_PER_DEGREE
+        )
+        for west, b in neighbours(longitude + east / KM_PER_DEGREE)
+    ]
+
+
+def _satellite_radiation(
+    latitude: float, longitude: float, first: date, last: date
+) -> dict[datetime, list[float | None]]:
+    """Weighted mean of the cells, for hours all of them have."""
+    total: dict[datetime, list[float]] | None = None
+    for south, west, weight in satellite_cells(latitude, longitude):
+        # Without the model this host silently answers with ECMWF's
+        # analysis instead of satellite data.
+        cell = _hourly(
+            "satellite-api",
+            "archive",
+            south,
+            west,
+            first,
+            last,
+            RADIATION,
+            "eumetsat_sarah3",
+            # the default may prefer a neighbour of similar height
+            "nearest",
+        )
+        parts = {
+            at: [weight * value for value in values if value is not None]
+            for at, values in cell.items()
+        }
+        if total is None:
+            total = parts
+        else:
+            total = {
+                at: [a + b for a, b in zip(total[at], part, strict=True)]
+                for at, part in parts.items()
+                if at in total and len(part) == len(total[at])
+            }
+    return {
+        at: [*values]
+        for at, values in (total or {}).items()
+        if len(values) == len(RADIATION)
+    }
 
 
 def _complete(rows: dict[datetime, list[float | None]]) -> Iterator[Hour]:
@@ -172,15 +257,7 @@ def fetch(
                 "icon_seamless",
             )
         case Source.SATELLITE:
-            # Without the model this host silently answers with ECMWF's
-            # analysis instead of satellite data.
-            radiation = _hourly(
-                "satellite-api",
-                "archive",
-                *place,
-                RADIATION,
-                "eumetsat_sarah3",
-            )
+            radiation = _satellite_radiation(*place)
             air = _hourly("archive-api", "archive", *place, AIR, None)
             rows = {
                 at: values + air[at]
