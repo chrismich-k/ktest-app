@@ -124,6 +124,7 @@ export type Comparison = {
     metered_kwh: number;
     computed_kwh: number | null; // null: weather follows in a few days
     is_unusual: boolean;
+    is_outage: boolean; // nothing metered, left out of the calibration
   }[];
 };
 

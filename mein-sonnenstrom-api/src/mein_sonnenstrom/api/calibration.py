@@ -55,6 +55,12 @@ MIN_CALIBRATED = 30 * DAY
 # periods that say something about the error of a forecast
 SHORT_PERIOD = 35 * DAY
 MIN_SHORT_PERIODS = 5
+# less than this share of the typical energy: the PV system or its meter was
+# off, offline or under snow
+OUTAGE_SHARE = 0.01
+# an outage rarely starts and ends with a reading: the periods next to it are
+# not used for the fit either, unless they are longer than this
+MAX_BESIDE_OUTAGE = 7 * DAY
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,8 @@ class Period:
     computed_kwh: float | None = None
     # far more off than usual
     is_unusual: bool = False
+    # (almost) nothing was metered, not used for the fit
+    is_outage: bool = False
 
 
 @dataclass(frozen=True)
@@ -183,17 +191,26 @@ def calibrate(
     if not periods or not system.arrays or len(weather.ends_at) == 0:
         return nothing
     sums = _Sums(weather.ends_at, periods)
-    used = np.flatnonzero(sums.complete)
-    if len(used) == 0:
+    if not sums.complete.any():
         return nothing
 
     hours = potential(
         weather, modules_of(system), place.latitude, place.longitude
     )
     limit = system.inverter_power_kw
-    metered = np.array([p.metered_kwh for p in periods])[used]
+    all_metered = np.array([p.metered_kwh for p in periods])
+    outage = sums.complete & (
+        all_metered < OUTAGE_SHARE * sums(power(hours, TYPICAL, limit))
+    )
+    beside = np.zeros_like(outage)
+    beside[1:] |= outage[:-1]
+    beside[:-1] |= outage[1:]
+    beside &= sums.ends - sums.starts <= MAX_BESIDE_OUTAGE
+    used = np.flatnonzero(sums.complete & ~outage & ~beside)
+    metered = all_metered[used]
     # seen with real readings: about 10 % for a week, 4 % for a month
-    spread = np.sqrt(0.6 * (metered + 10) + (0.01 * metered) ** 2)
+    all_spread = np.sqrt(0.6 * (all_metered + 10) + (0.01 * all_metered) ** 2)
+    spread = all_spread[used]
 
     # loss per shading, factor and period
     losses = np.empty((len(SHADINGS), len(FACTORS), len(used)))
@@ -226,7 +243,7 @@ def calibrate(
         return Parameters(float(FACTORS[k]), float(SHADINGS[i]))
 
     parameters = best(total)
-    computed = sums(power(hours, parameters, limit))[used]
+    all_computed = sums(power(hours, parameters, limit))
 
     short = np.flatnonzero((sums.ends - sums.starts)[used] <= SHORT_PERIOD)
     typical_error = None
@@ -242,14 +259,16 @@ def calibrate(
         typical_error = float(error / metered[short].sum())
 
     result = list(periods)
-    for j, index in enumerate(used):
+    for index in np.flatnonzero(sums.complete):
         period = periods[index]
+        off_by = abs(all_computed[index] - period.metered_kwh)
         result[index] = Period(
             period.start,
             period.end,
             period.metered_kwh,
-            float(computed[j]),
-            bool(abs(computed[j] - metered[j]) > 3 * spread[j]),
+            float(all_computed[index]),
+            bool(off_by > 3 * all_spread[index]) and not outage[index],
+            bool(outage[index]),
         )
     return Calibration(
         parameters,
