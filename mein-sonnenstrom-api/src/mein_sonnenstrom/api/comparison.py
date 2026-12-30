@@ -25,6 +25,8 @@ class PeriodOut(BaseModel):
     # None: no weather yet, which follows some days later
     computed_kwh: float | None
     is_unusual: bool
+    # nothing was metered: left out of the calibration
+    is_outage: bool
 
 
 class Comparison(BaseModel):
@@ -56,6 +58,7 @@ def read_comparison(
                 None if p.computed_kwh is None else round(p.computed_kwh, 2)
             ),
             is_unusual=p.is_unusual,
+            is_outage=p.is_outage,
         )
         for p in result.periods
     ]

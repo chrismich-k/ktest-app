@@ -82,7 +82,9 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
                     : formatNumber(period.computed_kwh)}
                 </td>
                 <td className={cell}>
-                  {deviation(period.metered_kwh, period.computed_kwh)}
+                  {period.is_outage
+                    ? "keine Daten"
+                    : deviation(period.metered_kwh, period.computed_kwh)}
                   {period.is_unusual && (
                     <span className="block text-xs text-amber-700 dark:text-amber-400">
                       auffällig
@@ -98,7 +100,10 @@ export function ComparisonSection({ system }: { system: PvSystem }) {
         Werte in kWh. Das Wetter der letzten Tage folgt nach etwa drei Tagen,
         bis dahin steht dort „folgt“. „Auffällig“ heißt: viel weiter daneben als
         üblich, zum Beispiel durch Schnee, einen Ausfall oder einen falsch
-        abgelesenen Zähler. Wetterdaten:{" "}
+        abgelesenen Zähler. „Keine Daten“ heißt: Der Zähler hat sich kaum
+        bewegt, obwohl das Wetter Strom erlaubt hätte. Solche Zeiträume lassen
+        wir beim Abgleich weg, auch kurze Zeiträume direkt davor und danach.
+        Wetterdaten:{" "}
         <a
           href="https://open-meteo.com/"
           target="_blank"

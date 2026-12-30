@@ -127,6 +127,11 @@ as nothing they depend on changes.
 - `typical_error` is honest: each period is predicted by a fit without it.
 - Periods far off (snow, outages, misread meters) have little influence on
   the fit and are marked as unusual.
+- Periods with (almost) no metered energy although the weather allowed some
+  count as an outage, e.g. a data logger without Wi-Fi. They and the short
+  periods next to them, which it may have affected in part, are left out of
+  the fit and of `typical_error`. An outage within a longer period cannot be
+  recognized.
 
 ## MaStR
 
