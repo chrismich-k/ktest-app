@@ -10,15 +10,12 @@ import {
   consumptionRows,
   consumptionSeries,
   DAYS,
-  FEED_IN,
   hourOf,
-  IMPORT,
   MONTH_BARS,
   MONTH_PRODUCTION,
   monthAsCurve,
   monthName,
   monthTotals,
-  OWN,
   productionTotals,
   type Row,
 } from "@/lib/energy-curves";
@@ -66,7 +63,7 @@ function Production({ month, asTable, onPick }: Props) {
 function Consumption({ month, asTable, onPick }: Props) {
   const rows = consumptionRows(monthAsCurve(month));
   const totals = monthTotals(month);
-  const listed = consumptionSeries(month.has_battery);
+  const { up, down, listed } = consumptionSeries(month.has_battery);
   if (!totals)
     return (
       <p className="text-muted-foreground">
@@ -94,8 +91,8 @@ function Consumption({ month, asTable, onPick }: Props) {
         <BarChart
           rows={rows}
           labels={DAYS}
-          up={[OWN, IMPORT]}
-          down={FEED_IN}
+          up={up}
+          down={down}
           listed={listed}
           stacked
           onPick={onPick}
@@ -104,9 +101,9 @@ function Consumption({ month, asTable, onPick }: Props) {
       <p className="text-xs text-muted-foreground">
         kWh je Tag.{" "}
         {!asTable &&
-          "Über der Linie: dein Verbrauch. Darunter: was ins Netz ging. "}
+          `Über der Linie: dein Verbrauch. Darunter: was ${month.has_battery ? "in den Akku und " : ""}ins Netz ging. `}
         {month.has_battery
-          ? "Eigenverbrauch ist, was direkt vom Dach oder aus dem Akku kam und nicht eingespeist wurde. "
+          ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>

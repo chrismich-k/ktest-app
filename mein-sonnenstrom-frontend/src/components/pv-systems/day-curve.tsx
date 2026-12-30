@@ -13,10 +13,7 @@ import {
   consumptionSeries,
   consumptionTotals,
   dayName,
-  FEED_IN,
   HOURS,
-  IMPORT,
-  OWN,
   PRODUCTION,
   weekday,
   type Row,
@@ -122,7 +119,7 @@ function Consumption({
 }) {
   const rows = consumptionRows(curve);
   const totals = consumptionTotals(curve);
-  const listed = consumptionSeries(curve.has_battery);
+  const { up, down, listed } = consumptionSeries(curve.has_battery);
   if (rows.every(({ values }) => values.own === null))
     return (
       <p className="text-muted-foreground">
@@ -145,8 +142,8 @@ function Consumption({
         <BarChart
           rows={rows}
           labels={HOURS}
-          up={[OWN, IMPORT]}
-          down={FEED_IN}
+          up={up}
+          down={down}
           listed={listed}
           stacked
         />
@@ -154,9 +151,9 @@ function Consumption({
       <p className="text-xs text-muted-foreground">
         kWh je Stunde. {" "}
         {!asTable &&
-          "Über der Linie: dein Verbrauch. Darunter: was ins Netz ging. "}
+          `Über der Linie: dein Verbrauch. Darunter: was ${curve.has_battery ? "in den Akku und " : ""}ins Netz ging. `}
         {curve.has_battery
-          ? "Eigenverbrauch ist, was direkt vom Dach oder aus dem Akku kam und nicht eingespeist wurde. "
+          ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. Je nach Gerät sind die Akku-Werte pro Stunde nur Näherungen. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
