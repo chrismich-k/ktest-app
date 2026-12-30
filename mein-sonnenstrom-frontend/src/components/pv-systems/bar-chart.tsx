@@ -29,8 +29,9 @@ function Bar({
 }
 
 // Bars for each row, an hour or a day: those of `up` side by side, or stacked
-// with the first one at the bottom; that of `down` hangs below zero. `listed`
-// is what the tooltip shows. With `onPick` a click on a row picks it.
+// with the first one at the bottom; those of `down` hang below zero, always
+// stacked, the first one at the top. `listed` is what the tooltip shows. With
+// `onPick` a click on a row picks it.
 export function BarChart({
   rows,
   labels,
@@ -43,7 +44,7 @@ export function BarChart({
   rows: Row[];
   labels: Labels;
   up: Series[];
-  down?: Series;
+  down?: Series[];
   listed: Series[];
   stacked?: boolean;
   onPick?: (row: Row) => void;
@@ -51,13 +52,16 @@ export function BarChart({
   const [active, setActive] = useState<number>();
   // a finger has no hover: its first tap shows the values, the second picks
   const tapped = useRef(false);
-  const heights = rows.map(({ values }) => {
-    const bars = up.map(({ key }) => values[key] ?? 0);
-    return stacked ? bars.reduce((a, b) => a + b, 0) : Math.max(...bars);
-  });
+  const sum = ({ values }: Row, series: Series[]) =>
+    series.reduce((total, { key }) => total + (values[key] ?? 0), 0);
+  const heights = rows.map((row) =>
+    stacked
+      ? sum(row, up)
+      : Math.max(...up.map(({ key }) => row.values[key] ?? 0)),
+  );
   const { top, bottom, ticks } = scale(
     Math.max(0.1, ...heights),
-    down ? Math.max(0, ...rows.map(({ values }) => values[down.key] ?? 0)) : 0,
+    down ? Math.max(0, ...rows.map((row) => sum(row, down))) : 0,
   );
   const range = top + bottom;
   const zero = (bottom / range) * 100;
@@ -139,15 +143,18 @@ export function BarChart({
               </div>
               {down && bottom > 0 && (
                 <div
-                  className="flex w-4/5 items-start justify-center"
+                  className={`flex w-4/5 ${gap} flex-col items-center`}
                   style={{ height: `${zero}%` }}
                 >
-                  <Bar
-                    value={row.values[down.key]}
-                    max={bottom}
-                    color={down.color}
-                    className="w-full max-w-6 rounded-b"
-                  />
+                  {down.map(({ key, color }) => (
+                    <Bar
+                      key={key}
+                      value={row.values[key]}
+                      max={bottom}
+                      color={color}
+                      className="w-full max-w-6 shrink last:rounded-b"
+                    />
+                  ))}
                 </div>
               )}
             </div>

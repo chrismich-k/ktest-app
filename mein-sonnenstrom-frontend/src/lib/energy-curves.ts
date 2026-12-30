@@ -37,22 +37,41 @@ const FORECAST: Series = {
   name: "Prognose",
   color: "bg-series-3",
 };
-export const OWN: Series = {
+const OWN: Series = {
   key: "own",
   name: "Eigenverbrauch",
   wrapped: "Eigen\u00adverbrauch",
   color: "bg-series-3",
 };
-export const IMPORT: Series = {
+const IMPORT: Series = {
   key: "import",
   name: "Netzbezug",
+  wrapped: "Netz\u00adbezug",
   color: "bg-series-2",
 };
-export const FEED_IN: Series = {
+const FEED_IN: Series = {
   key: "feed_in",
   name: "Einspeisung",
   wrapped: "Ein\u00adspeisung",
   color: "bg-series-1",
+};
+// With a battery own use has two parts, and what the house did not use at
+// once went into the battery or the grid. The battery has one colour: above
+// zero is what came out of it, below what went in.
+const DIRECT: Series = {
+  key: "direct",
+  name: "Direkt vom Dach",
+  color: OWN.color,
+};
+const FROM_BATTERY: Series = {
+  key: "from_battery",
+  name: "Aus dem Akku",
+  color: "bg-series-4",
+};
+const TO_BATTERY: Series = {
+  key: "charge",
+  name: "In den Akku",
+  color: "bg-series-4",
 };
 export const PRODUCTION = [MEASURED, COMPUTED, FORECAST];
 // three bars for each day of a month would be too thin on a phone
@@ -61,20 +80,18 @@ export const MONTH_PRODUCTION: Series[] = [
   ...MONTH_BARS,
   { key: FORECAST.key, name: FORECAST.name },
 ];
-const CONSUMPTION: Series[] = [
-  { key: "consumption", name: "Verbrauch" },
-  OWN,
-  IMPORT,
-  FEED_IN,
-];
-// listed, not drawn: the bars show what the house used and what was fed in
-const BATTERY: Series[] = [
-  { key: "charge", name: "Akku geladen", wrapped: "Akku ge\u00adladen" },
-  { key: "discharge", name: "Akku entladen", wrapped: "Akku ent\u00adladen" },
-];
-// what the consumption lists
-export const consumptionSeries = (hasBattery: boolean) =>
-  hasBattery ? [...CONSUMPTION, ...BATTERY] : CONSUMPTION;
+// The bars of the consumption, the ones next to zero first, and what its
+// legend and table list.
+export function consumptionSeries(hasBattery: boolean) {
+  const up = hasBattery ? [DIRECT, FROM_BATTERY, IMPORT] : [OWN, IMPORT];
+  const down = hasBattery ? [TO_BATTERY, FEED_IN] : [FEED_IN];
+  const listed: Series[] = [
+    { key: "consumption", name: "Verbrauch", wrapped: "Ver\u00adbrauch" },
+    ...up,
+    ...down,
+  ];
+  return { up, down, listed };
+}
 
 export const formatKwh = (value: number | null) =>
   value === null ? "–" : `${formatNumber(Math.round(value * 100) / 100)} kWh`;
@@ -150,6 +167,14 @@ function supplied(hour: Hour, hasBattery: boolean) {
     : metered_kwh - battery_charge_kwh + battery_discharge_kwh;
 }
 
+// Own use by where it came from. Nobody measures whether energy of the
+// battery went into the house or the grid: it counts for the house, up to
+// all of its own use.
+function ownParts(own: number, discharge: number | null) {
+  const fromBattery = Math.min(own, discharge ?? 0);
+  return { direct: own - fromBattery, from_battery: fromBattery };
+}
+
 // What the household used: from its own PV system and from the grid. Hours
 // without readings of all meters stay empty.
 export function consumptionRows({ hours, has_battery }: Curve): Row[] {
@@ -166,11 +191,12 @@ export function consumptionRows({ hours, has_battery }: Curve): Row[] {
         start,
         values: {
           own: null,
+          direct: null,
+          from_battery: null,
           import: null,
           consumption: null,
           feed_in: null,
           charge: null,
-          discharge: null,
         },
       };
     const own = Math.max(0, supply - feed_in_kwh);
@@ -178,11 +204,11 @@ export function consumptionRows({ hours, has_battery }: Curve): Row[] {
       start,
       values: {
         own,
+        ...ownParts(own, hour.battery_discharge_kwh),
         import: grid_import_kwh,
         consumption: own + grid_import_kwh,
         feed_in: feed_in_kwh,
         charge: hour.battery_charge_kwh,
-        discharge: hour.battery_discharge_kwh,
       },
     };
   });
@@ -206,11 +232,11 @@ export function consumptionTotals(curve: Curve) {
   return {
     values: {
       own,
+      ...ownParts(own, sum((hour) => hour.battery_discharge_kwh)),
       import: imported,
       consumption,
       feed_in: fedIn,
       charge: sum((hour) => hour.battery_charge_kwh),
-      discharge: sum((hour) => hour.battery_discharge_kwh),
     } as Record<string, number>,
     // of the consumption
     ownShare: consumption > 0 ? own / consumption : null,

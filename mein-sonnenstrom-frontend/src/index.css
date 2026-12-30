@@ -24,6 +24,7 @@
     --color-series-1: var(--series-1);
     --color-series-2: var(--series-2);
     --color-series-3: var(--series-3);
+    --color-series-4: var(--series-4);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -75,6 +76,8 @@
     --series-1: #257de0;
     --series-2: #f47230;
     --series-3: #00b894;
+    /* battery, drawn next to the others */
+    --series-4: #5b3bb0;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -113,6 +116,7 @@
     --series-1: #338ced;
     --series-2: #e76624;
     --series-3: #00a888;
+    --series-4: #7449cf;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
