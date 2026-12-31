@@ -16,6 +16,7 @@ from mein_sonnenstrom.api import (
     device_keys,
     electricity_prices,
     export,
+    feed_in_tariffs,
     forecast,
     locations,
     login_deletion,
@@ -54,6 +55,7 @@ me.include_router(pv_systems.router)
 me.include_router(meter_readings.router)
 me.include_router(consumers.router)
 me.include_router(electricity_prices.router)
+me.include_router(feed_in_tariffs.router)
 me.include_router(device_keys.router)
 me.include_router(forecast.router)
 me.include_router(comparison.router)

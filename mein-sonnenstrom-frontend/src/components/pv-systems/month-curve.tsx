@@ -5,7 +5,10 @@ import {
   Legend,
   ValueTable,
 } from "@/components/pv-systems/bar-chart";
-import { CostSummary } from "@/components/pv-systems/cost-summary";
+import {
+  CostSummary,
+  MissingPrices,
+} from "@/components/pv-systems/cost-summary";
 import {
   CurveSection,
   type CurveProps,
@@ -21,7 +24,7 @@ import {
   MONTH_BARS,
   MONTH_PRODUCTION,
   monthAsCurve,
-  monthCosts,
+  monthMoney,
   monthName,
   monthTotals,
   productionTotals,
@@ -75,7 +78,7 @@ function Consumption({ month, asTable, onPick }: Props) {
   const totals = monthTotals(month);
   const { up, down, listed } = consumptionSeries(month.has_battery);
   const beside = consumerSeries(monthAsCurve(month));
-  const costs = monthCosts(month);
+  const money = monthMoney(month);
   if (!totals)
     return (
       <p className="text-muted-foreground">
@@ -91,12 +94,20 @@ function Consumption({ month, asTable, onPick }: Props) {
         {totals.days < rows.length &&
           `Die Summen gelten für ${totals.days === 1 ? "einen Tag" : `${totals.days} Tage`} mit allen Zählerständen.`}
       </p>
-      {costs && <CostSummary costs={costs} />}
-      {costs && costs.unpriced > 0 && (
-        <p className="text-muted-foreground">
-          Für {costs.unpriced === 1 ? "einen Tag" : `${costs.unpriced} Tage`} ist
-          kein Strompreis eingetragen, sie fehlen in den Kosten.
-        </p>
+      <CostSummary money={money} />
+      {money.grid && (
+        <MissingPrices
+          days={money.withoutPrice}
+          what="eingetragenen Strompreis"
+          amounts="Stromkosten und Ersparnis"
+        />
+      )}
+      {money.feedIn && (
+        <MissingPrices
+          days={money.withoutTariff}
+          what="eingetragene Vergütung"
+          amounts="der Einspeisevergütung"
+        />
       )}
       <Legend listed={listed} totals={totals.values} />
       {beside.length > 0 && (
@@ -129,8 +140,8 @@ function Consumption({ month, asTable, onPick }: Props) {
           ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
         {beside.length > 0 && <ConsumerNote asTable={asTable} />}
-        {costs &&
-          "Die Ersparnis ist der Eigenverbrauch mal Arbeitspreis, ohne Einspeisevergütung. "}
+        {money.grid &&
+          "Die Ersparnis ist der Eigenverbrauch mal Arbeitspreis. "}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
     </>

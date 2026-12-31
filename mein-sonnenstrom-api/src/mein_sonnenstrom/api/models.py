@@ -273,6 +273,22 @@ class ElectricityPrice(Base):
     )
 
 
+class FeedInTariff(Base):
+    """What is paid for energy fed in from a day on, until the next tariff
+    starts, see feed_in_tariffs.py."""
+
+    __tablename__ = "feed_in_tariff"
+    __table_args__ = (CheckConstraint("energy_price_ct >= 0", name="price"),)
+
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE"), primary_key=True
+    )
+    valid_from: Mapped[date] = mapped_column(primary_key=True)
+    energy_price_ct: Mapped[float] = mapped_column(
+        Numeric(6, 3, asdecimal=False)
+    )
+
+
 class DeviceKey(Base):
     """Lets a device add readings to a PV system, see device_keys.py."""
 

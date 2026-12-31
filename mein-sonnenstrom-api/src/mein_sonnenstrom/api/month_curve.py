@@ -27,6 +27,7 @@ from mein_sonnenstrom.api.electricity_prices import (
     prices_of,
 )
 from mein_sonnenstrom.api.energy import hour_bounds, midnight
+from mein_sonnenstrom.api.feed_in_tariffs import tariffs_of
 from mein_sonnenstrom.api.models import Meter, MeterReading
 from mein_sonnenstrom.api.open_meteo import Source
 from mein_sonnenstrom.api.pv_systems import get_system
@@ -49,6 +50,8 @@ class Day(BaseModel):
     consumers_kwh: dict[uuid.UUID, float | None]
     # of a kWh from the grid
     energy_price_ct: float | None
+    # for a kWh fed in
+    feed_in_tariff_ct: float | None
     base_price_eur: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
@@ -163,7 +166,15 @@ def read_month_curve(
     energy_of = {c.id: used(c.id) for c in consumers}
 
     all_prices = prices_of(session, system_id)
-    prices = [price_on(all_prices, day) for day in days]
+    valid = [price_on(all_prices, day) for day in days]
+    prices = [price.energy_price_ct if price else None for price in valid]
+    base_prices = [
+        base_price_of(price, day)
+        for price, day in zip(valid, days, strict=True)
+    ]
+    all_tariffs = tariffs_of(session, system_id)
+    paid = [price_on(all_tariffs, day) for day in days]
+    tariffs = [tariff.energy_price_ct if tariff else None for tariff in paid]
 
     hours = hour_bounds(bounds[0], bounds[-1])
 
@@ -176,7 +187,6 @@ def read_month_curve(
 
     columns = zip(
         range(count),
-        prices,
         days,
         metered(Meter.PRODUCTION),
         metered(Meter.FEED_IN),
@@ -205,11 +215,12 @@ def read_month_curve(
                     consumer: energy[i]
                     for consumer, energy in energy_of.items()
                 },
-                energy_price_ct=price.energy_price_ct if price else None,
-                base_price_eur=base_price_of(price, day),
+                energy_price_ct=prices[i],
+                feed_in_tariff_ct=tariffs[i],
+                base_price_eur=base_prices[i],
                 computed_kwh=c,
                 forecast_kwh=f,
             )
-            for i, price, day, made, fed, taken, charged, out, c, f in columns
+            for i, day, made, fed, taken, charged, out, c, f in columns
         ],
     )

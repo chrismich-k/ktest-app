@@ -8,7 +8,7 @@ no gaps or overlaps; before the first one the price is unknown.
 import uuid
 from calendar import isleap
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Protocol
 
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,7 +53,12 @@ def prices_of(session: Session, system_id: uuid.UUID) -> list[PriceOut]:
     ]
 
 
-def price_on(prices: list[PriceOut], day: date) -> PriceOut | None:
+class HasStart(Protocol):
+    valid_from: date
+
+
+def price_on[T: HasStart](prices: list[T], day: date) -> T | None:
+    """The one valid on this day, of a list in the order of their time."""
     started = [price for price in prices if price.valid_from <= day]
     return started[-1] if started else None
 
