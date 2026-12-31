@@ -3,13 +3,18 @@ import { Copy, KeyRound, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/pv-systems/field"
 import {
+  consumerUrl,
   deviceUrl,
   errorMessage,
   useCreateDeviceKey,
+  useConsumers,
+  useDeleteConsumer,
   useDeleteDeviceKey,
   useDeviceKeys,
+  type Consumer,
   type DeviceKey,
 } from "@/lib/api"
+import { formatKwh } from "@/lib/energy-curves"
 
 const time = (text: string) =>
   new Date(text).toLocaleString("de-DE", {
@@ -99,6 +104,87 @@ function KeyRow({ systemId, item }: { systemId: string; item: DeviceKey }) {
   )
 }
 
+function ConsumerRow({ systemId, item }: { systemId: string; item: Consumer }) {
+  const remove = useDeleteConsumer(systemId)
+  const [confirming, setConfirming] = useState(false)
+  return (
+    <li className="space-y-2 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-medium break-words">{item.name}</p>
+          {item.last_read_at && (
+            <p className="text-xs text-muted-foreground">
+              {formatKwh(item.last_day_kwh)} am Tag der letzten Meldung,{" "}
+              {time(item.last_read_at)} (Zähler: {formatKwh(item.last_energy_kwh)}
+              )
+            </p>
+          )}
+        </div>
+        {!confirming && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Verbraucher „${item.name}“ löschen`}
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+      {confirming && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span>
+            Löscht auch alle seine Zählerstände. Sendet das Gerät weiter, wird
+            er neu angelegt.
+          </span>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate(item.id)}
+          >
+            Löschen
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setConfirming(false)}
+          >
+            Abbrechen
+          </Button>
+        </div>
+      )}
+      {remove.isError && (
+        <p role="alert" className="text-destructive">
+          {errorMessage(remove.error)}
+        </p>
+      )}
+    </li>
+  )
+}
+
+// what devices measure besides the meters of the house; nothing without any
+function Consumers({ systemId }: { systemId: string }) {
+  const { data: consumers, error } = useConsumers(systemId)
+  if (error)
+    return (
+      <p role="alert" className="text-destructive">
+        {errorMessage(error)}
+      </p>
+    )
+  if (!consumers?.length) return null
+  return (
+    <div>
+      <h4 className="font-medium">Einzelne Verbraucher</h4>
+      <ul className="divide-y border-y">
+        {consumers.map((item) => (
+          <ConsumerRow key={item.id} systemId={systemId} item={item} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 const MAX_KEYS = 10 // as in the API
 
 // keys for devices that send meter readings by themselves
@@ -147,7 +233,11 @@ export function DeviceAccess({
             eine Mal angezeigt.
           </p>
           <Value key={create.data.key} label="Schlüssel" value={create.data.key} />
-          <Value label="Adresse" value={deviceUrl()} />
+          <Value label="Adresse für Zähler" value={deviceUrl()} />
+          <Value
+            label="Adresse für einzelne Verbraucher, z. B. Messsteckdosen"
+            value={consumerUrl()}
+          />
         </div>
       )}
       {keys && keys.length > 0 && (
@@ -182,6 +272,7 @@ export function DeviceAccess({
           {errorMessage(failed)}
         </p>
       )}
+      <Consumers systemId={systemId} />
       <Button variant="outline" size="sm" onClick={onDone}>
         Schließen
       </Button>

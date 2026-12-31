@@ -18,6 +18,7 @@ SYSTEMS = "/api/me/pv-systems"
 SYSTEM = SYSTEMS + "/{system_id}"
 READINGS = SYSTEM + "/meter-readings"
 KEYS = SYSTEM + "/device-keys"
+CONSUMERS = SYSTEM + "/consumers"
 
 NEW_SYSTEM = {
     "name": "Roof",
@@ -47,6 +48,7 @@ WITHOUT_LOGIN = {
     # needs a device key
     ("POST", "/api/device/meter-readings"),
     ("GET", "/api/device/meter-readings/last"),
+    ("POST", "/api/device/consumer-readings"),
 }
 
 ENDPOINTS = [
@@ -85,10 +87,22 @@ class Owned:
         assert key.status_code == 201, key.text
         self.device_key = key.json()["key"]
         self.key_id = key.json()["id"]
+        sent = client_with(None).post(
+            "/api/device/consumer-readings",
+            headers={"Authorization": f"Bearer {self.device_key}"},
+            json={
+                "name": "Desk",
+                "readings": [
+                    {"read_at": "2026-01-01T12:00:00Z", "energy_kwh": 1}
+                ],
+            },
+        )
+        assert sent.status_code == 200, sent.text
+        self.consumer_id = owner.get(self.path(CONSUMERS)).json()[0]["id"]
 
     def path(self, template: str) -> str:
         path = template.replace("{system_id}", self.id)
-        for part in ("reading_id", "key_id"):
+        for part in ("reading_id", "key_id", "consumer_id"):
             path = path.replace(f"{{{part}}}", getattr(self, part, ""))
         return path
 
@@ -107,6 +121,7 @@ class Owned:
                 SYSTEMS,
                 self.path(READINGS),
                 self.path(KEYS),
+                self.path(CONSUMERS),
             )
         ]
         assert all(r.status_code == 200 for r in responses)
@@ -177,6 +192,8 @@ def test_parts_of_other_systems_are_unknown(
     assert stranger.delete(reading).status_code == 404
     key = f"{other.path(KEYS)}/{owned.key_id}"
     assert stranger.delete(key).status_code == 404
+    consumer = f"{other.path(CONSUMERS)}/{owned.consumer_id}"
+    assert stranger.delete(consumer).status_code == 404
     array = {"id": owned.array_id, "name": "Mine", "peak_power_kwp": 1}
     changed = stranger.put(
         other.path(SYSTEM), json={"name": "Roof", "arrays": [array]}

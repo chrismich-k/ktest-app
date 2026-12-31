@@ -448,6 +448,37 @@ export function useDeleteDeviceKey(systemId: string) {
 export const deviceUrl = () =>
   `${window.location.origin}/api/device/meter-readings`;
 
+export const consumerUrl = () =>
+  `${window.location.origin}/api/device/consumer-readings`;
+
+// something with a meter of its own, e.g. a metering plug
+export type Consumer = {
+  id: string;
+  name: string; // as the device sends it
+  last_read_at: string | null;
+  last_energy_kwh: number | null;
+  last_day_kwh: number | null; // null if readings are missing
+};
+
+const consumers = (systemId: string) => `${pvSystems}/${systemId}/consumers`;
+
+export function useConsumers(systemId: string) {
+  return useQuery({
+    queryKey: ["consumers", systemId],
+    queryFn: () => request<Consumer[]>(consumers(systemId)),
+  });
+}
+
+export function useDeleteConsumer(systemId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      request<void>(`${consumers(systemId)}/${id}`, "DELETE"),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["consumers", systemId] }),
+  });
+}
+
 export function meterReadingErrorMessage(error: Error) {
   if (error instanceof ApiError) {
     if (error.status === 404)

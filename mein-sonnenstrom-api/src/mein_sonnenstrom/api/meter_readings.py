@@ -45,8 +45,9 @@ def _to_utc(value: datetime) -> datetime:
     return value
 
 
-class ReadingIn(BaseModel):
-    meter: Meter
+class StateIn(BaseModel):
+    """What a meter shows at a point in time."""
+
     read_at: Annotated[datetime, AfterValidator(_to_utc)]
     energy_kwh: Annotated[
         float,
@@ -54,6 +55,10 @@ class ReadingIn(BaseModel):
         # rounded like the column, to compare with stored values
         AfterValidator(lambda value: round(value, 3)),
     ]
+
+
+class ReadingIn(StateIn):
+    meter: Meter
 
 
 class ReadingsIn(BaseModel):

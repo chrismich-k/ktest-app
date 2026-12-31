@@ -1,25 +1,43 @@
-"""What devices send, and where they left off: /api/device/meter-readings,
-with a device key."""
+"""What devices send, and where they left off: /api/device/meter-readings
+and /api/device/consumer-readings, with a device key."""
 
+import uuid
 from bisect import bisect_left
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
-from pydantic import AwareDatetime, BaseModel, ConfigDict, ValidationError
-from sqlalchemy import select
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+)
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
+from mein_sonnenstrom.api.consumers import consumers_of
 from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.device_keys import DeviceSystem
 from mein_sonnenstrom.api.meter_readings import (
+    MAX_PER_REQUEST,
+    MAX_READINGS,
     ReadingIn,
     ReadingsIn,
+    StateIn,
     States,
     add_states,
     states_around,
 )
-from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
+from mein_sonnenstrom.api.models import (
+    Consumer,
+    ConsumerReading,
+    Meter,
+    MeterReading,
+    PvSystem,
+)
 
 router = APIRouter(prefix="/device")
 
@@ -31,9 +49,10 @@ MAX_POWER = 1.3
 MAX_OTHER_KW = 100
 # for rounding and meters that are not read in the same second
 TOLERANCE_KWH = 1.0
+MAX_CONSUMERS = 20  # per PV system
 
 
-async def _read_body(request: Request, _: DeviceSystem) -> ReadingsIn:
+async def _read_body[T: BaseModel](request: Request, model: type[T]) -> T:
     """Reads the body only after the key was checked, and not endlessly: this
     endpoint is open to the internet."""
     body = bytearray()
@@ -44,7 +63,7 @@ async def _read_body(request: Request, _: DeviceSystem) -> ReadingsIn:
                 status.HTTP_413_CONTENT_TOO_LARGE, "too many readings at once"
             )
     try:
-        return ReadingsIn.model_validate_json(bytes(body))
+        return model.model_validate_json(bytes(body))
     except ValidationError as e:
         raise RequestValidationError(
             # without the input: it may be anything, even binary
@@ -52,6 +71,26 @@ async def _read_body(request: Request, _: DeviceSystem) -> ReadingsIn:
                 include_url=False, include_context=False, include_input=False
             )
         ) from e
+
+
+async def _meter_readings(request: Request, _: DeviceSystem) -> ReadingsIn:
+    return await _read_body(request, ReadingsIn)
+
+
+class ConsumerReadingsIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    # what the device measures at the moment
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    readings: Annotated[
+        list[StateIn], Field(min_length=1, max_length=MAX_PER_REQUEST)
+    ]
+
+
+async def _consumer_readings(
+    request: Request, _: DeviceSystem
+) -> ConsumerReadingsIn:
+    return await _read_body(request, ConsumerReadingsIn)
 
 
 class Received(BaseModel):
@@ -98,7 +137,7 @@ def _accept(
 @router.post("/meter-readings")
 def receive_readings(
     system_id: DeviceSystem,
-    data: Annotated[ReadingsIn, Depends(_read_body)],
+    data: Annotated[ReadingsIn, Depends(_meter_readings)],
     session: DbSession,
 ) -> Received:
     system = session.get(PvSystem, system_id, with_for_update=True)
@@ -121,6 +160,75 @@ def receive_readings(
         add_states(session, system_id, meter, new)
         added += len(new)
         rejected += not_fitting
+    session.commit()
+    return Received(
+        added=added,
+        unchanged=len(data.readings) - added - rejected,
+        rejected=rejected,
+    )
+
+
+def _consumer(session: Session, system_id: uuid.UUID, name: str) -> Consumer:
+    """The one with this name, a new one if there is none."""
+    known = consumers_of(session, system_id)
+    for consumer in known:
+        if consumer.name == name:
+            return consumer
+    if len(known) >= MAX_CONSUMERS:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"at most {MAX_CONSUMERS} consumers per PV system",
+        )
+    consumer = Consumer(pv_system_id=system_id, name=name)
+    session.add(consumer)
+    session.flush()  # for its ID
+    return consumer
+
+
+@router.post("/consumer-readings")
+def receive_consumer_readings(
+    system_id: DeviceSystem,
+    data: Annotated[ConsumerReadingsIn, Depends(_consumer_readings)],
+    session: DbSession,
+) -> Received:
+    """Counters may start again at zero, so any state is accepted; rejected
+    is only a second, different one for the same time."""
+    # locked: a parallel request must not add the same consumer or reading
+    if session.get(PvSystem, system_id, with_for_update=True) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "PV system not found")
+    consumer = _consumer(session, system_id, data.name)
+    of_consumer = ConsumerReading.consumer_id == consumer.id
+    times = [r.read_at for r in data.readings]
+    known: States = {
+        row.read_at: row.energy_kwh
+        for row in session.execute(
+            select(ConsumerReading.read_at, ConsumerReading.energy_kwh).where(
+                of_consumer,
+                ConsumerReading.read_at.between(min(times), max(times)),
+            )
+        )
+    }
+    added = rejected = 0
+    for at, energy in ((r.read_at, r.energy_kwh) for r in data.readings):
+        if at in known:
+            rejected += known[at] != energy
+            continue
+        known[at] = energy
+        session.add(
+            ConsumerReading(
+                consumer_id=consumer.id, read_at=at, energy_kwh=energy
+            )
+        )
+        added += 1
+    session.flush()
+    count = session.scalar(
+        select(func.count()).select_from(ConsumerReading).where(of_consumer)
+    )
+    if (count or 0) > MAX_READINGS:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"at most {MAX_READINGS} readings per consumer",
+        )
     session.commit()
     return Received(
         added=added,

@@ -70,11 +70,22 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
     )
     key = created.json()["key"]
 
+    sent = client_with(None).post(
+        "/api/device/consumer-readings",
+        headers={"Authorization": f"Bearer {key}"},
+        json={
+            "name": 'Arbeitsplatz "Chr"',
+            "readings": [{"read_at": times[0], "energy_kwh": 1.5}],
+        },
+    )
+    assert sent.status_code == 200, sent.text
+
     files = files_of(owner)
     data = json.loads(files["daten.json"])
     assert data["account"] == owner.get("/api/me").json()
     systems = data["pv_systems"]
     readings = [system.pop("meter_readings") for system in systems]
+    consumers = [system.pop("consumers") for system in systems]
     keys = [system.pop("device_keys") for system in systems]
     assert systems == owner.get(SYSTEMS).json()
     assert [r["read_at"] for r in readings[0]["production"]] == times
@@ -90,6 +101,15 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
     assert [k["name"] for k in keys[0]] == ["Logger"]
     assert set(keys[0][0]) == {"id", "name", "created_at", "last_used_at"}
     assert keys[1] == []
+    assert consumers == [
+        [
+            {
+                "name": 'Arbeitsplatz "Chr"',
+                "readings": [{"read_at": times[0], "energy_kwh": 1.5}],
+            }
+        ],
+        [],
+    ]
 
     folder = "zaehlerstaende/1-Dach-Süd-Straße"
     assert set(files) == {
@@ -99,6 +119,7 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         f"{folder}-einspeisung.csv",
         f"{folder}-netzbezug.csv",
         f"{folder}-akku-ladung.csv",
+        "verbraucher/1-Dach-Süd-Straße-1-Arbeitsplatz-Chr.csv",
     }
     lines = files[f"{folder}-erzeugung.csv"].splitlines()
     assert lines[0] == "read_at,energy_kwh"

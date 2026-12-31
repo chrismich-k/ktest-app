@@ -4,6 +4,7 @@
 - zaehlerstaende/...csv: the readings of one meter each, which the import on
   the page reads (meter-readings.ts); ISO 8601 times with offset, decimal
   points
+- verbraucher/...csv: the same for each consumer, not for the import
 - LIESMICH.txt: what is in it, for the user
 
 The file is made in memory (the container has no writable disk), so readings
@@ -13,20 +14,23 @@ are read and compressed piece by piece.
 import io
 import json
 import re
+import uuid
 import zipfile
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Response
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser, User
+from mein_sonnenstrom.api.consumers import consumers_of
 from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.device_keys import DeviceKeyOut, keys_of
 from mein_sonnenstrom.api.meter_readings import LOCAL_TIME
 from mein_sonnenstrom.api.models import (
+    ConsumerReading,
     Meter,
     MeterReading,
     PvSystem,
@@ -62,24 +66,56 @@ zaehlerstaende/*.csv
   In einem deutschen Excel nicht doppelklicken, sondern über "Daten" >
   "Aus Text/CSV" öffnen und als Gebietsschema Englisch wählen.
 
+verbraucher/*.csv
+  Die Zählerstände einzelner Verbraucher, zum Beispiel von Messsteckdosen,
+  so wie das Gerät sie gesendet hat. Sie können wieder bei null beginnen
+  und lassen sich nicht importieren.
+
 Nicht enthalten sind berechnete Werte und Wetterdaten.
 """
 
 
-def _readings(
-    session: Session, system: PvSystem, meter: Meter
-) -> Iterator[tuple[datetime, float]]:
-    rows = session.execute(
+type Readings = Select[datetime, float]
+
+
+def _of_meter(system: PvSystem, meter: Meter) -> Readings:
+    return (
         select(MeterReading.read_at, MeterReading.energy_kwh)
         .where(
             MeterReading.pv_system_id == system.id,
             MeterReading.meter == meter,
         )
-        .order_by(MeterReading.read_at),
-        execution_options={"yield_per": ROWS_AT_ONCE},
+        .order_by(MeterReading.read_at)
+    )
+
+
+def _of_consumer(consumer_id: uuid.UUID) -> Readings:
+    return (
+        select(ConsumerReading.read_at, ConsumerReading.energy_kwh)
+        .where(ConsumerReading.consumer_id == consumer_id)
+        .order_by(ConsumerReading.read_at)
+    )
+
+
+def _readings(
+    session: Session, query: Readings
+) -> Iterator[tuple[datetime, float]]:
+    rows = session.execute(
+        query, execution_options={"yield_per": ROWS_AT_ONCE}
     )
     for at, energy in rows:
         yield at.astimezone(UTC), energy
+
+
+def _json_list(session: Session, query: Readings) -> Iterator[str]:
+    separator = "["
+    for at, energy in _readings(session, query):
+        yield (
+            f'{separator}\n   {{"read_at": "{at:%Y-%m-%dT%H:%M:%SZ}",'
+            f' "energy_kwh": {energy}}}'
+        )
+        separator = ","
+    yield "[]" if separator == "[" else "]"
 
 
 def _json(
@@ -102,30 +138,29 @@ def _json(
         yield (",\n" if number else "\n") + text(data).removesuffix("\n}")
         yield ',\n "meter_readings": {'
         for place, meter in enumerate(Meter):
-            yield ("," if place else "") + f'\n  "{meter}": ['
-            separator = "\n"
-            for at, energy in _readings(session, system, meter):
-                yield (
-                    f'{separator}   {{"read_at": "{at:%Y-%m-%dT%H:%M:%SZ}",'
-                    f' "energy_kwh": {energy}}}'
-                )
-                separator = ",\n"
-            yield "]"
-        yield "}}"
+            yield ("," if place else "") + f'\n  "{meter}": '
+            yield from _json_list(session, _of_meter(system, meter))
+        yield '},\n "consumers": ['
+        for place, consumer in enumerate(consumers_of(session, system.id)):
+            yield (
+                "," if place else ""
+            ) + f'\n  {{"name": {text(consumer.name)},'
+            yield ' "readings": '
+            yield from _json_list(session, _of_consumer(consumer.id))
+            yield "}"
+        yield "]}"
     yield "]}\n"
 
 
-def _csv(session: Session, system: PvSystem, meter: Meter) -> Iterator[str]:
+def _csv(session: Session, query: Readings) -> Iterator[str]:
     yield "read_at,energy_kwh\r\n"
-    for utc, energy in _readings(session, system, meter):
+    for utc, energy in _readings(session, query):
         yield f"{utc.astimezone(LOCAL_TIME).isoformat()},{energy}\r\n"
 
 
-def _file_name(number: int, system: PvSystem, meter: Meter) -> str:
-    """Numbered, since names can be equal or have no usable letters."""
-    name = re.sub(r"[^\w]+", "-", system.name).strip("-_")[:40]
-    parts = [str(number), name, METER_NAMES[meter]]
-    return f"zaehlerstaende/{'-'.join(filter(None, parts))}.csv"
+def _file_name(*names: str) -> str:
+    parts = (re.sub(r"[^\w]+", "-", n).strip("-_")[:40] for n in names)
+    return "-".join(filter(None, parts)) + ".csv"
 
 
 @router.get(
@@ -154,13 +189,25 @@ def export(user: CurrentUser, session: DbSession) -> Response:
         add("LIESMICH.txt", iter([README.format(now=now)]))
         add("daten.json", _json(session, user, systems, now))
         for number, system in enumerate(systems, start=1):
+            # numbered, since names can be equal or have no usable letters
             for meter in Meter:
+                query = _of_meter(system, meter)
                 # no files for meters without readings
-                if next(_readings(session, system, meter), None):
-                    add(
-                        _file_name(number, system, meter),
-                        _csv(session, system, meter),
+                if next(_readings(session, query), None):
+                    name = _file_name(
+                        str(number), system.name, METER_NAMES[meter]
                     )
+                    add(f"zaehlerstaende/{name}", _csv(session, query))
+            for place, consumer in enumerate(
+                consumers_of(session, system.id), start=1
+            ):
+                name = _file_name(
+                    str(number), system.name, str(place), consumer.name
+                )
+                add(
+                    f"verbraucher/{name}",
+                    _csv(session, _of_consumer(consumer.id)),
+                )
     return Response(
         file.getvalue(),
         media_type="application/zip",
