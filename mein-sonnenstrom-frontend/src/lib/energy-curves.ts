@@ -22,17 +22,22 @@ export type Labels = {
   tick: (row: Row) => string;
 };
 
-const MEASURED: Series = {
+// computed and metered production, by their names in the API
+type ProductionSeries = Series & {
+  key: "metered_kwh" | "computed_kwh" | "forecast_kwh";
+};
+
+const MEASURED: ProductionSeries = {
   key: "metered_kwh",
   name: "Gemessen",
   color: "bg-series-1",
 };
-const COMPUTED: Series = {
+const COMPUTED: ProductionSeries = {
   key: "computed_kwh",
   name: "Berechnet",
   color: "bg-series-2",
 };
-const FORECAST: Series = {
+const FORECAST: ProductionSeries = {
   key: "forecast_kwh",
   name: "Prognose",
   color: "bg-series-3",
@@ -76,7 +81,7 @@ const TO_BATTERY: Series = {
 export const PRODUCTION = [MEASURED, COMPUTED, FORECAST];
 // three bars for each day of a month would be too thin on a phone
 export const MONTH_BARS = [MEASURED, COMPUTED];
-export const MONTH_PRODUCTION: Series[] = [
+export const MONTH_PRODUCTION: ProductionSeries[] = [
   ...MONTH_BARS,
   { key: FORECAST.key, name: FORECAST.name },
 ];
@@ -91,6 +96,61 @@ export function consumptionSeries(hasBattery: boolean) {
     ...down,
   ];
   return { up, down, listed };
+}
+
+const CONSUMER_COLORS = ["bg-consumer-1", "bg-consumer-2", "bg-consumer-3"];
+const MORE = "more";
+const REST = "rest";
+
+// The second bar of the consumption: which consumer used how much, and what
+// nobody measured. Empty if none was measured in this period. Each consumer
+// keeps its colour in all periods; those after the first three share one.
+export function consumerSeries({ consumers, hours }: Curve): Series[] {
+  const measured = consumers.filter(({ id }) =>
+    hours.some((hour) => (hour.consumers_kwh[id] ?? null) !== null),
+  );
+  if (measured.length === 0) return [];
+  const isMore = ({ id }: { id: string }) =>
+    consumers.findIndex((c) => c.id === id) >= CONSUMER_COLORS.length;
+  const more = measured.filter(isMore);
+  return [
+    ...measured
+      .filter((consumer) => !isMore(consumer))
+      .map(({ id, name }) => ({
+        key: id,
+        name,
+        color: CONSUMER_COLORS[consumers.findIndex((c) => c.id === id)],
+      })),
+    ...(more.length > 0
+      ? [
+          {
+            key: MORE,
+            name: more.length === 1 ? more[0].name : "Weitere",
+            color: "bg-consumer-more",
+          },
+        ]
+      : []),
+    { key: REST, name: "Übriges", color: "bg-consumer-rest" },
+  ];
+}
+
+// Values of these series. The rest includes what consumers used while their
+// own readings are missing. It is never below zero: a plug is not read in the
+// same second as the meters.
+function consumerParts(
+  consumers: Curve["consumers"],
+  used: Record<string, number | null>,
+  consumption: number,
+) {
+  const sum = (list: Curve["consumers"]) => {
+    const known = list.flatMap(({ id }) => used[id] ?? []);
+    return known.length > 0 ? known.reduce((a, b) => a + b, 0) : null;
+  };
+  return {
+    ...used,
+    [MORE]: sum(consumers.slice(CONSUMER_COLORS.length)),
+    [REST]: Math.max(0, consumption - (sum(consumers) ?? 0)),
+  };
 }
 
 export const formatKwh = (value: number | null) =>
@@ -152,7 +212,7 @@ export function scale(up: number, down: number) {
 // produced. More than this is a wrong reading.
 const TOLERANCE_KWH = 0.5;
 
-type Curve = Pick<DayCurve, "hours" | "has_battery">;
+type Curve = Pick<DayCurve, "hours" | "has_battery" | "consumers">;
 type Hour = DayCurve["hours"][number];
 
 // What the PV system gave to the house and the grid: with a battery not all
@@ -177,7 +237,11 @@ function ownParts(own: number, discharge: number | null) {
 
 // What the household used: from its own PV system and from the grid. Hours
 // without readings of all meters stay empty.
-export function consumptionRows({ hours, has_battery }: Curve): Row[] {
+export function consumptionRows({
+  hours,
+  has_battery,
+  consumers,
+}: Curve): Row[] {
   return hours.map((hour) => {
     const { start, feed_in_kwh, grid_import_kwh } = hour;
     const supply = supplied(hour, has_battery);
@@ -197,6 +261,12 @@ export function consumptionRows({ hours, has_battery }: Curve): Row[] {
           consumption: null,
           feed_in: null,
           charge: null,
+          ...Object.fromEntries(
+            [...consumers.map(({ id }) => id), MORE, REST].map((key) => [
+              key,
+              null,
+            ]),
+          ),
         },
       };
     const own = Math.max(0, supply - feed_in_kwh);
@@ -209,6 +279,11 @@ export function consumptionRows({ hours, has_battery }: Curve): Row[] {
         consumption: own + grid_import_kwh,
         feed_in: feed_in_kwh,
         charge: hour.battery_charge_kwh,
+        ...consumerParts(
+          consumers,
+          hour.consumers_kwh,
+          own + grid_import_kwh,
+        ),
       },
     };
   });
@@ -218,7 +293,7 @@ export function consumptionRows({ hours, has_battery }: Curve): Row[] {
 // missing. Own use comes from the sums of the meters: hours cut off at zero
 // would add up to too much.
 export function consumptionTotals(curve: Curve) {
-  const { hours, has_battery } = curve;
+  const { hours, has_battery, consumers } = curve;
   const rows = consumptionRows(curve);
   const count = rows.findLastIndex((row) => row.values.own !== null) + 1;
   if (count === 0 || rows.slice(0, count).some((row) => row.values.own === null))
@@ -229,6 +304,16 @@ export function consumptionTotals(curve: Curve) {
   const imported = sum((hour) => hour.grid_import_kwh);
   const own = Math.max(0, sum((hour) => supplied(hour, has_battery)) - fedIn);
   const consumption = own + imported;
+  const used = Object.fromEntries(
+    consumers.map(({ id }) => [
+      id,
+      hours
+        .slice(0, count)
+        .some((hour) => (hour.consumers_kwh[id] ?? null) !== null)
+        ? sum((hour) => hour.consumers_kwh[id])
+        : null,
+    ]),
+  );
   return {
     values: {
       own,
@@ -237,7 +322,8 @@ export function consumptionTotals(curve: Curve) {
       consumption,
       feed_in: fedIn,
       charge: sum((hour) => hour.battery_charge_kwh),
-    } as Record<string, number>,
+      ...consumerParts(consumers, used, consumption),
+    } as Record<string, number | null>,
     // of the consumption
     ownShare: consumption > 0 ? own / consumption : null,
     // the hour the sums end at, if the day is not complete
@@ -246,8 +332,13 @@ export function consumptionTotals(curve: Curve) {
 }
 
 // The days of a month in the form of a day's hours.
-export const monthAsCurve = ({ days, has_battery }: MonthCurve): Curve => ({
+export const monthAsCurve = ({
+  days,
   has_battery,
+  consumers,
+}: MonthCurve): Curve => ({
+  has_battery,
+  consumers,
   hours: days.map(({ day, ...values }) => ({ start: day, ...values })),
 });
 

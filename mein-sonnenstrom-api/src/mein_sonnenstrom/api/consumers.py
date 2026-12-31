@@ -10,7 +10,7 @@ stored as they come and only `without_resets` makes a steady counter of them.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 from fastapi import APIRouter, HTTPException, status
@@ -19,12 +19,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser
-from mein_sonnenstrom.api.day_curve import (
+from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.energy import (
     LOCAL_TIME,
+    MAX_GAP,
     energy_between,
     midnight,
 )
-from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.models import Consumer, ConsumerReading
 from mein_sonnenstrom.api.pv_systems import get_system
 
@@ -77,9 +78,42 @@ def consumers_of(session: Session, system_id: uuid.UUID) -> list[Consumer]:
         session.scalars(
             select(Consumer)
             .where(Consumer.pv_system_id == system_id)
-            .order_by(Consumer.name)
+            .order_by(Consumer.created_at, Consumer.name)
         )
     )
+
+
+def consumer_energy(
+    session: Session,
+    consumer_id: uuid.UUID,
+    bounds: list[datetime],
+    max_gap: timedelta = MAX_GAP,
+) -> list[float | None]:
+    """Between each two of the bounds. What the consumer used before its first
+    or after its last reading is unknown, so there only the measured part
+    counts; None without any, or where readings are missing in between."""
+    at = ConsumerReading.read_at
+    readings = select(at, ConsumerReading.energy_kwh).where(
+        ConsumerReading.consumer_id == consumer_id
+    )
+    queries = (
+        readings.where(at < bounds[0]).order_by(at.desc()).limit(1),
+        readings.where(at.between(bounds[0], bounds[-1])),
+        readings.where(at > bounds[-1]).order_by(at).limit(1),
+    )
+    states = sorted(
+        (row.read_at.astimezone(UTC), row.energy_kwh)
+        for query in queries
+        for row in session.execute(query)
+    )
+    if not states:
+        return [None] * (len(bounds) - 1)
+    measured = [min(max(b, states[0][0]), states[-1][0]) for b in bounds]
+    energy = energy_between(without_resets(states), measured, max_gap)
+    return [
+        value if start < end else None
+        for value, (start, end) in zip(energy, pairwise(measured), strict=True)
+    ]
 
 
 def _describe(session: Session, consumer: Consumer) -> ConsumerOut:
@@ -121,7 +155,10 @@ def list_consumers(
     system_id: uuid.UUID, user: CurrentUser, session: DbSession
 ) -> list[ConsumerOut]:
     get_system(session, user, system_id)
-    return [_describe(session, c) for c in consumers_of(session, system_id)]
+    consumers = consumers_of(session, system_id)
+    return [
+        _describe(session, c) for c in sorted(consumers, key=lambda c: c.name)
+    ]
 
 
 @router.delete("/{consumer_id}", status_code=status.HTTP_204_NO_CONTENT)

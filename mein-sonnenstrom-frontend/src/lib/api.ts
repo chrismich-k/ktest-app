@@ -289,6 +289,7 @@ export type DayCurve = {
   first_day: string;
   last_day: string;
   has_battery: boolean;
+  consumers: { id: string; name: string }[]; // all, the oldest first
   hours: {
     start: string;
     metered_kwh: number | null;
@@ -296,6 +297,7 @@ export type DayCurve = {
     grid_import_kwh: number | null;
     battery_charge_kwh: number | null;
     battery_discharge_kwh: number | null;
+    consumers_kwh: Record<string, number | null>; // by their ID
     computed_kwh: number | null; // with the weather that came
     forecast_kwh: number | null; // with the forecast of the day before
   }[];
@@ -318,6 +320,7 @@ export type MonthCurve = {
   month: string; // yyyy-mm
   months: string[]; // all with data
   has_battery: boolean;
+  consumers: DayCurve["consumers"];
   until: string | null; // the newest day counts until then, if not complete
   days: ({ day: string } & Omit<DayCurve["hours"][number], "start">)[];
 };

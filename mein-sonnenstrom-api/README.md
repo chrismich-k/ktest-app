@@ -226,7 +226,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   hour of a day with many readings (from a device), computed with the
   weather that came and with the forecast of the day before; also what was
   fed in, taken from the grid and went through the battery, if these meters
-  have readings that day;
+  have readings that day, and the energy of single consumers
+  (`consumers_kwh`, by their ID; before the first and after the last reading
+  of a consumer only the measured part of an hour or day counts);
   without `day` the newest such day, else the nearest one to `day`; with the
   oldest and the newest such day
 - `GET /api/me/pv-systems/{id}/month-curve?month=2026-12`: the same per day

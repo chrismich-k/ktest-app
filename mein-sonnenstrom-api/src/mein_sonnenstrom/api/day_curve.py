@@ -2,9 +2,7 @@
 /api/me/pv-systems/{id}/day-curve."""
 
 import uuid
-from bisect import bisect_left
-from datetime import UTC, date, datetime, timedelta
-from zoneinfo import ZoneInfo
+from datetime import date, datetime, timedelta
 
 import numpy as np
 from fastapi import APIRouter
@@ -18,7 +16,15 @@ from mein_sonnenstrom.api.calibration import (
     modules_of,
     weather_location,
 )
+from mein_sonnenstrom.api.consumers import consumer_energy, consumers_of
 from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.energy import (
+    LOCAL_TIME,
+    MAX_GAP,
+    energy_between,
+    hour_bounds,
+    midnight,
+)
 from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
 from mein_sonnenstrom.api.open_meteo import Source
 from mein_sonnenstrom.api.pv_model import Weather, potential, power
@@ -26,12 +32,9 @@ from mein_sonnenstrom.api.pv_systems import get_system
 
 router = APIRouter(prefix="/pv-systems/{system_id}/day-curve")
 
-LOCAL_TIME = ZoneInfo("Europe/Berlin")
 # readings of the production meter that make a day worth showing: a device
 # sends them, people do not read meters that often
 MIN_READINGS = 12
-# longest time between readings in which the energy is spread evenly
-MAX_GAP = timedelta(minutes=45)
 
 
 class Hour(BaseModel):
@@ -43,10 +46,17 @@ class Hour(BaseModel):
     grid_import_kwh: float | None
     battery_charge_kwh: float | None
     battery_discharge_kwh: float | None
+    # single consumers by their ID, see consumer_energy()
+    consumers_kwh: dict[uuid.UUID, float | None]
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecast of the day before
     forecast_kwh: float | None
+
+
+class ConsumerName(BaseModel):
+    id: uuid.UUID
+    name: str
 
 
 class DayCurve(BaseModel):
@@ -59,6 +69,8 @@ class DayCurve(BaseModel):
     last_day: date
     # without the battery's energy the consumption would be wrong then
     has_battery: bool
+    # all of the PV system, the oldest first, so that the order stays
+    consumers: list[ConsumerName]
     # local hours: 23 or 25 on the days summer time starts or ends
     hours: list[Hour]
 
@@ -83,18 +95,6 @@ def days_with_readings(session: Session, system_id: uuid.UUID) -> list[date]:
     ]
 
 
-def midnight(day: date) -> datetime:
-    """Start of the local day, in UTC: the difference of two local times
-    ignores summer time."""
-    start = datetime.combine(day, datetime.min.time(), LOCAL_TIME)
-    return start.astimezone(UTC)
-
-
-def hour_bounds(first: datetime, last: datetime) -> list[datetime]:
-    hours = round((last - first).total_seconds() / 3600)
-    return [first + timedelta(hours=i) for i in range(hours + 1)]
-
-
 def metered_energy(
     session: Session,
     system_id: uuid.UUID,
@@ -115,35 +115,6 @@ def metered_energy(
     )
     states = sorted(tuple(row) for q in queries for row in session.execute(q))
     return energy_between(states, bounds, max_gap)
-
-
-def energy_between(
-    states: list[tuple[datetime, float]],
-    bounds: list[datetime],
-    max_gap: timedelta = MAX_GAP,
-) -> list[float | None]:
-    """The same from readings in the order of their times."""
-    times = [time for time, _ in states]
-
-    def counter(t: datetime) -> float | None:
-        i = bisect_left(times, t)
-        if i < len(states) and times[i] == t:
-            return states[i][1]
-        if i == 0 or i == len(states):
-            return None
-        (t0, e0), (t1, e1) = states[i - 1], states[i]
-        if e0 == e1:
-            # the meter stood still, e.g. at night, also over long gaps
-            return e0
-        if t1 - t0 > max_gap:
-            return None
-        return e0 + (e1 - e0) * ((t - t0) / (t1 - t0))
-
-    counters = [counter(t) for t in bounds]
-    return [
-        None if a is None or b is None else round(b - a, 3)
-        for a, b in zip(counters, counters[1:], strict=False)
-    ]
 
 
 def battery_since(session: Session, system_id: uuid.UUID) -> datetime | None:
@@ -210,7 +181,7 @@ def read_day_curve(
     else:
         wanted = day
         day = min(days, key=lambda found: abs(found - wanted))
-    i = days.index(day)
+    at = days.index(day)
     bounds = hour_bounds(midnight(day), midnight(day + timedelta(days=1)))
     metered, feed_in, grid_import, charge, discharge = (
         metered_energy(session, system_id, meter, bounds)
@@ -222,16 +193,19 @@ def read_day_curve(
             Meter.BATTERY_DISCHARGE,
         )
     )
+    consumers = consumers_of(session, system_id)
+    used = [consumer_energy(session, c.id, bounds) for c in consumers]
     since = battery_since(session, system_id)
     computed = computed_energy(session, system, Source.SATELLITE, bounds)
     forecast = computed_energy(session, system, Source.DAY_AHEAD, bounds)
     return DayCurve(
         day=day,
-        previous_day=days[i - 1] if i > 0 else None,
-        next_day=days[i + 1] if i + 1 < len(days) else None,
+        previous_day=days[at - 1] if at > 0 else None,
+        next_day=days[at + 1] if at + 1 < len(days) else None,
         first_day=days[0],
         last_day=days[-1],
         has_battery=since is not None and since < bounds[-1],
+        consumers=[ConsumerName(id=c.id, name=c.name) for c in consumers],
         hours=[
             Hour(
                 start=start,
@@ -240,10 +214,15 @@ def read_day_curve(
                 grid_import_kwh=taken,
                 battery_charge_kwh=charged,
                 battery_discharge_kwh=discharged,
+                consumers_kwh={
+                    consumer.id: energy[i]
+                    for consumer, energy in zip(consumers, used, strict=True)
+                },
                 computed_kwh=c,
                 forecast_kwh=f,
             )
-            for start, m, fed, taken, charged, discharged, c, f in zip(
+            for i, start, m, fed, taken, charged, discharged, c, f in zip(
+                range(len(bounds) - 1),
                 bounds,
                 metered,
                 feed_in,
