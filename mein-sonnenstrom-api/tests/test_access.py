@@ -19,6 +19,7 @@ SYSTEM = SYSTEMS + "/{system_id}"
 READINGS = SYSTEM + "/meter-readings"
 KEYS = SYSTEM + "/device-keys"
 CONSUMERS = SYSTEM + "/consumers"
+PRICES = SYSTEM + "/electricity-prices"
 
 NEW_SYSTEM = {
     "name": "Roof",
@@ -27,6 +28,10 @@ NEW_SYSTEM = {
 BODIES: dict[tuple[str, str], Any] = {
     ("PUT", SYSTEM): NEW_SYSTEM | {"name": "Changed"},
     ("POST", KEYS): {"name": "Logger"},
+    ("PUT", PRICES + "/{valid_from}"): {
+        "energy_price_ct": 35,
+        "base_price_eur_per_year": 120,
+    },
     ("POST", READINGS): {
         "readings": [
             {
@@ -98,11 +103,17 @@ class Owned:
             },
         )
         assert sent.status_code == 200, sent.text
+        price = owner.put(
+            self.path(PRICES) + "/2026-01-01",
+            json={"energy_price_ct": 30, "base_price_eur_per_year": 100},
+        )
+        assert price.status_code == 200, price.text
+        self.valid_from = "2026-01-01"
         self.consumer_id = owner.get(self.path(CONSUMERS)).json()[0]["id"]
 
     def path(self, template: str) -> str:
         path = template.replace("{system_id}", self.id)
-        for part in ("reading_id", "key_id", "consumer_id"):
+        for part in ("reading_id", "key_id", "consumer_id", "valid_from"):
             path = path.replace(f"{{{part}}}", getattr(self, part, ""))
         return path
 
@@ -122,6 +133,7 @@ class Owned:
                 self.path(READINGS),
                 self.path(KEYS),
                 self.path(CONSUMERS),
+                self.path(PRICES),
             )
         ]
         assert all(r.status_code == 200 for r in responses)

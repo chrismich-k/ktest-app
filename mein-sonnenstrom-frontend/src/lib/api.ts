@@ -290,6 +290,7 @@ export type DayCurve = {
   last_day: string;
   has_battery: boolean;
   consumers: { id: string; name: string }[]; // all, the oldest first
+  base_price_eur: number | null; // of the whole day
   hours: {
     start: string;
     metered_kwh: number | null;
@@ -298,6 +299,7 @@ export type DayCurve = {
     battery_charge_kwh: number | null;
     battery_discharge_kwh: number | null;
     consumers_kwh: Record<string, number | null>; // by their ID
+    energy_price_ct: number | null; // of a kWh from the grid
     computed_kwh: number | null; // with the weather that came
     forecast_kwh: number | null; // with the forecast of the day before
   }[];
@@ -322,7 +324,10 @@ export type MonthCurve = {
   has_battery: boolean;
   consumers: DayCurve["consumers"];
   until: string | null; // the newest day counts until then, if not complete
-  days: ({ day: string } & Omit<DayCurve["hours"][number], "start">)[];
+  days: ({ day: string; base_price_eur: number | null } & Omit<
+    DayCurve["hours"][number],
+    "start"
+  >)[];
 };
 
 // without a month the newest one
@@ -481,6 +486,67 @@ export function useDeleteConsumer(systemId: string) {
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["consumers", systemId] }),
   });
+}
+
+// of electricity from the grid, valid until the next one starts
+export type ElectricityPrice = {
+  valid_from: string; // yyyy-mm-dd
+  energy_price_ct: number; // per kWh
+  base_price_eur_per_year: number;
+};
+
+const electricityPrices = (systemId: string) =>
+  `${pvSystems}/${systemId}/electricity-prices`;
+
+// in the order of their time
+export function useElectricityPrices(systemId: string) {
+  return useQuery({
+    queryKey: ["electricity-prices", systemId],
+    queryFn: () => request<ElectricityPrice[]>(electricityPrices(systemId)),
+  });
+}
+
+function useRefreshElectricityPrices(systemId: string) {
+  const queryClient = useQueryClient();
+  return {
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["day-curve", systemId] });
+      return queryClient.invalidateQueries({
+        queryKey: ["electricity-prices", systemId],
+      });
+    },
+  };
+}
+
+// adds a price, or changes the one that starts on the same day
+export function useSaveElectricityPrice(systemId: string) {
+  return useMutation({
+    mutationFn: ({ valid_from, ...price }: ElectricityPrice) =>
+      request<ElectricityPrice>(
+        `${electricityPrices(systemId)}/${valid_from}`,
+        "PUT",
+        price,
+      ),
+    ...useRefreshElectricityPrices(systemId),
+  });
+}
+
+export function useDeleteElectricityPrice(systemId: string) {
+  return useMutation({
+    mutationFn: (validFrom: string) =>
+      request<void>(`${electricityPrices(systemId)}/${validFrom}`, "DELETE"),
+    ...useRefreshElectricityPrices(systemId),
+  });
+}
+
+export function electricityPriceErrorMessage(error: Error) {
+  if (error instanceof ApiError) {
+    if (error.status === 404)
+      return "Diesen Strompreis gibt es nicht mehr. Bitte lade die Seite neu.";
+    if (error.status === 409)
+      return "Du hast die maximale Anzahl an Strompreisen erreicht.";
+  }
+  return errorMessage(error);
 }
 
 export function meterReadingErrorMessage(error: Error) {

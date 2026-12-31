@@ -21,6 +21,11 @@ from mein_sonnenstrom.api.day_curve import (
     metered_energy,
 )
 from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.electricity_prices import (
+    base_price_of,
+    price_on,
+    prices_of,
+)
 from mein_sonnenstrom.api.energy import hour_bounds, midnight
 from mein_sonnenstrom.api.models import Meter, MeterReading
 from mein_sonnenstrom.api.open_meteo import Source
@@ -42,6 +47,9 @@ class Day(BaseModel):
     battery_discharge_kwh: float | None
     # single consumers by their ID, see consumer_energy()
     consumers_kwh: dict[uuid.UUID, float | None]
+    # of a kWh from the grid
+    energy_price_ct: float | None
+    base_price_eur: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecasts of the days before
@@ -154,6 +162,9 @@ def read_month_curve(
     consumers = consumers_of(session, system_id)
     energy_of = {c.id: used(c.id) for c in consumers}
 
+    all_prices = prices_of(session, system_id)
+    prices = [price_on(all_prices, day) for day in days]
+
     hours = hour_bounds(bounds[0], bounds[-1])
 
     def computed(source: Source) -> list[float | None]:
@@ -165,6 +176,7 @@ def read_month_curve(
 
     columns = zip(
         range(count),
+        prices,
         days,
         metered(Meter.PRODUCTION),
         metered(Meter.FEED_IN),
@@ -184,7 +196,7 @@ def read_month_curve(
         days=[
             Day(
                 day=day,
-                metered_kwh=produced,
+                metered_kwh=made,
                 feed_in_kwh=fed,
                 grid_import_kwh=taken,
                 battery_charge_kwh=charged,
@@ -193,9 +205,11 @@ def read_month_curve(
                     consumer: energy[i]
                     for consumer, energy in energy_of.items()
                 },
+                energy_price_ct=price.energy_price_ct if price else None,
+                base_price_eur=base_price_of(price, day),
                 computed_kwh=c,
                 forecast_kwh=f,
             )
-            for i, day, produced, fed, taken, charged, out, c, f in columns
+            for i, price, day, made, fed, taken, charged, out, c, f in columns
         ],
     )

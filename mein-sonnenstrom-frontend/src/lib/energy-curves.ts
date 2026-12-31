@@ -354,6 +354,48 @@ export function monthTotals(month: MonthCurve) {
   return totals && { ...totals, days: complete.filter(Boolean).length };
 }
 
+// What the counted hours or days cost and what own use saved, in euros; null
+// without a price. `basePrice` is that of all of them. Own use comes from the
+// sums for each price, for the reason given at consumptionTotals.
+function costs(curve: Curve, basePrice: number) {
+  let imported = 0;
+  let saved = 0;
+  for (const price of new Set(curve.hours.map((h) => h.energy_price_ct))) {
+    const hours = curve.hours.filter((h) => h.energy_price_ct === price);
+    const totals = consumptionTotals({ ...curve, hours });
+    if (price === null || !totals) return null;
+    imported += ((totals.values.import ?? 0) * price) / 100;
+    saved += ((totals.values.own ?? 0) * price) / 100;
+  }
+  return { imported, basePrice, saved, total: imported + basePrice };
+}
+export type Costs = NonNullable<ReturnType<typeof costs>>;
+
+// Of the hours the sums of consumptionTotals are for, but with the base price
+// of the whole day.
+export function dayCosts(curve: DayCurve): Costs | null {
+  if (curve.base_price_eur === null || !consumptionTotals(curve)) return null;
+  const rows = consumptionRows(curve);
+  return costs(
+    { ...curve, hours: curve.hours.filter((_, i) => rows[i].values.own !== null) },
+    curve.base_price_eur,
+  );
+}
+
+// Of the days with readings of all meters and a price; `unpriced` is how many
+// have no price.
+export function monthCosts(month: MonthCurve) {
+  const rows = consumptionRows(monthAsCurve(month));
+  const complete = month.days.filter((_, i) => rows[i].values.own !== null);
+  const days = complete.filter((day) => day.energy_price_ct !== null);
+  if (days.length === 0) return null;
+  const found = costs(
+    monthAsCurve({ ...month, days }),
+    days.reduce((sum, day) => sum + (day.base_price_eur ?? 0), 0),
+  );
+  return found && { ...found, unpriced: complete.length - days.length };
+}
+
 // Sums of the produced energy. Computed ones only if they cover the metered
 // days: sums of different days would look like a deviation.
 export function productionTotals({ days }: MonthCurve) {

@@ -18,6 +18,11 @@ from mein_sonnenstrom.api.calibration import (
 )
 from mein_sonnenstrom.api.consumers import consumer_energy, consumers_of
 from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.electricity_prices import (
+    base_price_of,
+    price_on,
+    prices_of,
+)
 from mein_sonnenstrom.api.energy import (
     LOCAL_TIME,
     MAX_GAP,
@@ -48,6 +53,8 @@ class Hour(BaseModel):
     battery_discharge_kwh: float | None
     # single consumers by their ID, see consumer_energy()
     consumers_kwh: dict[uuid.UUID, float | None]
+    # of a kWh from the grid
+    energy_price_ct: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecast of the day before
@@ -71,6 +78,8 @@ class DayCurve(BaseModel):
     has_battery: bool
     # all of the PV system, the oldest first, so that the order stays
     consumers: list[ConsumerName]
+    # of the whole day
+    base_price_eur: float | None
     # local hours: 23 or 25 on the days summer time starts or ends
     hours: list[Hour]
 
@@ -195,6 +204,7 @@ def read_day_curve(
     )
     consumers = consumers_of(session, system_id)
     used = [consumer_energy(session, c.id, bounds) for c in consumers]
+    price = price_on(prices_of(session, system_id), day)
     since = battery_since(session, system_id)
     computed = computed_energy(session, system, Source.SATELLITE, bounds)
     forecast = computed_energy(session, system, Source.DAY_AHEAD, bounds)
@@ -206,6 +216,7 @@ def read_day_curve(
         last_day=days[-1],
         has_battery=since is not None and since < bounds[-1],
         consumers=[ConsumerName(id=c.id, name=c.name) for c in consumers],
+        base_price_eur=base_price_of(price, day),
         hours=[
             Hour(
                 start=start,
@@ -218,6 +229,7 @@ def read_day_curve(
                     consumer.id: energy[i]
                     for consumer, energy in zip(consumers, used, strict=True)
                 },
+                energy_price_ct=price.energy_price_ct if price else None,
                 computed_kwh=c,
                 forecast_kwh=f,
             )
