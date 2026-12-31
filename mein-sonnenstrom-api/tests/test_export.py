@@ -85,7 +85,7 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         f"{SYSTEMS}/{first}/electricity-prices/2026-01-01", json=price
     )
     assert saved.status_code == 200, saved.text
-    tariff = {"energy_price_ct": 7.94}
+    tariff = {"energy_price_ct": 39.14, "own_use_price_ct": 22.76}
     saved = owner.put(
         f"{SYSTEMS}/{first}/feed-in-tariffs/2026-01-01", json=tariff
     )

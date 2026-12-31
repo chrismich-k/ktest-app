@@ -58,6 +58,8 @@ class Hour(BaseModel):
     energy_price_ct: float | None
     # for a kWh fed in
     feed_in_tariff_ct: float | None
+    # for a kWh produced, but not fed in
+    own_use_tariff_ct: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecast of the day before
@@ -235,6 +237,7 @@ def read_day_curve(
                 },
                 energy_price_ct=price.energy_price_ct if price else None,
                 feed_in_tariff_ct=tariff.energy_price_ct if tariff else None,
+                own_use_tariff_ct=tariff.own_use_price_ct if tariff else None,
                 computed_kwh=c,
                 forecast_kwh=f,
             )
