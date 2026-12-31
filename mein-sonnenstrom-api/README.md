@@ -70,6 +70,28 @@ A device that has no memory of its own can ask where to continue:
 meter that has one, with `?until=2026-12-20T00:00:00Z` with the newest up to
 that time (an offset is required).
 
+A metering plug or another device that measures a single consumer sends its
+counter to `/api/device/consumer-readings`, with the name of what it measures
+at the moment. A new name makes a new consumer (at most 20 per PV system):
+
+```sh
+curl https://<host>/api/device/consumer-readings \
+  -H "Authorization: Bearer msk_..." -H "Content-Type: application/json" \
+  -d '{"name": "Arbeitsplatz", "readings": [
+       {"read_at": "2026-12-20T10:15:00Z", "energy_kwh": 12.345}]}'
+```
+
+`read_at` may also be a Unix time in seconds. Each name belongs to one device:
+the counters of two would look like endless resets. States are stored as they
+come, and `consumers.py` decides what a falling or jumping counter means:
+
+| Next state | Energy in between |
+| --- | --- |
+| higher | the difference |
+| less than half | reset: counts from zero, what was used just before is lost |
+| a bit lower | none: a power cut before the device saved its counter |
+| more than 25 kW would explain | none: another device or consumer |
+
 On days with many readings only the first one is shown and used for the
 calibration.
 
@@ -213,6 +235,10 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key
+- `GET /api/me/pv-systems/{id}/consumers`,
+  `DELETE /api/me/pv-systems/{id}/consumers/{consumer_id}`: single consumers
+  with their last reading and their energy on that day; `DELETE` also deletes
+  the readings
 - `GET /api/login-deletion`: redirects to Keycloak, where users delete their
   login (`login_deletion.py`). The realm needs the action `delete_account`,
   the role `delete-account` of the client `account` for its users, and
@@ -221,6 +247,7 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   `export.py`: JSON with all data and a CSV file per meter, which the page
   can import again. New columns about a user belong in there, too.
 - `POST /api/device/meter-readings`: readings sent by a device
+- `POST /api/device/consumer-readings`: the same for a single consumer
 - `GET /api/device/meter-readings/last?until=...`: newest reading per meter
 - `GET /api/me/mastr-units/{number}`: public data of a solar unit in the
   MaStR; 404 if there is none, 429 after too many lookups, 503 if the MaStR

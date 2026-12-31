@@ -214,6 +214,41 @@ class MeterReading(Base):
     )
 
 
+class Consumer(Base):
+    """Something in the household with a meter of its own, e.g. a metering
+    plug, see consumers.py."""
+
+    __tablename__ = "consumer"
+    __table_args__ = (UniqueConstraint("pv_system_id", "name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=func.gen_random_uuid()
+    )
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE")
+    )
+    # as the device sends it
+    name: Mapped[str]
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ConsumerReading(Base):
+    """State of a consumer's meter, which may start again at zero."""
+
+    __tablename__ = "consumer_reading"
+    __table_args__ = (CheckConstraint("energy_kwh >= 0", name="energy"),)
+
+    consumer_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("consumer.id", ondelete="CASCADE"), primary_key=True
+    )
+    read_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), primary_key=True
+    )
+    energy_kwh: Mapped[float] = mapped_column(Numeric(12, 3, asdecimal=False))
+
+
 class DeviceKey(Base):
     """Lets a device add readings to a PV system, see device_keys.py."""
 

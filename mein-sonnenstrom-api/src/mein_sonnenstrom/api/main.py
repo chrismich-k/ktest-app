@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, FastAPI
 
 from mein_sonnenstrom.api import (
     comparison,
+    consumers,
     day_curve,
     device,
     device_keys,
@@ -50,6 +51,7 @@ def read_me(user: CurrentUser) -> User:
 
 me.include_router(pv_systems.router)
 me.include_router(meter_readings.router)
+me.include_router(consumers.router)
 me.include_router(device_keys.router)
 me.include_router(forecast.router)
 me.include_router(comparison.router)

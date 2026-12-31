@@ -114,6 +114,15 @@ def metered_energy(
         columns.where(at > bounds[-1]).order_by(at).limit(1),
     )
     states = sorted(tuple(row) for q in queries for row in session.execute(q))
+    return energy_between(states, bounds, max_gap)
+
+
+def energy_between(
+    states: list[tuple[datetime, float]],
+    bounds: list[datetime],
+    max_gap: timedelta = MAX_GAP,
+) -> list[float | None]:
+    """The same from readings in the order of their times."""
     times = [time for time, _ in states]
 
     def counter(t: datetime) -> float | None:
