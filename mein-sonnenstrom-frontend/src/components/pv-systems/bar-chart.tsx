@@ -28,15 +28,47 @@ function Bar({
   );
 }
 
+// The line between two parts is taken from the earlier one's height, so that
+// stacks of the same sum are equally high.
+function Stack({
+  series,
+  row,
+  max,
+  down = false,
+}: {
+  series: Series[];
+  row: Row;
+  max: number;
+  down?: boolean;
+}) {
+  return (
+    <div
+      className={`flex h-full max-w-6 flex-1 items-center ${down ? "flex-col" : "flex-col-reverse"}`}
+    >
+      {series.map(({ key, color }) => (
+        <Bar
+          key={key}
+          value={row.values[key]}
+          max={max}
+          color={color}
+          className={`min-h-[2px] w-full shrink border-transparent bg-clip-padding ${down ? "not-last:border-b last:rounded-b" : "not-last:border-t last:rounded-t"}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 // Bars for each row, an hour or a day: those of `up` side by side, or stacked
 // with the first one at the bottom; those of `down` hang below zero, always
-// stacked, the first one at the top. `listed` is what the tooltip shows. With
+// stacked, the first one at the top. `beside` is a second stack to the right,
+// another way to split the first one. `listed` and `beside` are what the tooltip shows. With
 // `onPick` a click on a row picks it.
 export function BarChart({
   rows,
   labels,
   up,
   down,
+  beside = [],
   listed,
   stacked = false,
   onPick,
@@ -45,6 +77,7 @@ export function BarChart({
   labels: Labels;
   up: Series[];
   down?: Series[];
+  beside?: Series[];
   listed: Series[];
   stacked?: boolean;
   onPick?: (row: Row) => void;
@@ -56,7 +89,7 @@ export function BarChart({
     series.reduce((total, { key }) => total + (values[key] ?? 0), 0);
   const heights = rows.map((row) =>
     stacked
-      ? sum(row, up)
+      ? Math.max(sum(row, up), sum(row, beside))
       : Math.max(...up.map(({ key }) => row.values[key] ?? 0)),
   );
   const { top, bottom, ticks } = scale(
@@ -67,6 +100,8 @@ export function BarChart({
   const zero = (bottom / range) * 100;
   const every = Math.ceil(rows.length / 12);
   const gap = rows.length > 24 ? "gap-px" : "gap-[2px]";
+  // two stacks of a row belong together
+  const within = beside.length > 0 ? "gap-px" : gap;
   const shown = active === undefined ? undefined : rows[active];
   return (
     <div className="relative pt-2 pl-8">
@@ -91,7 +126,7 @@ export function BarChart({
               key={row.start}
               tabIndex={0}
               role={onPick ? "button" : "img"}
-              aria-label={`${labels.name(row)}: ${listed
+              aria-label={`${labels.name(row)}: ${[...listed, ...beside]
                 .map(({ key, name }) => `${name} ${formatKwh(row.values[key])}`)
                 .join(", ")}`}
               onMouseEnter={() => setActive(i)}
@@ -113,19 +148,13 @@ export function BarChart({
             >
               {/* a width in percent refers to the row, padding would not */}
               <div
-                className={`flex w-4/5 ${gap} ${stacked ? "flex-col-reverse items-center" : "items-end justify-center"}`}
+                className={`flex w-4/5 ${within} items-end justify-center`}
                 style={{ height: `${100 - zero}%` }}
               >
-                {up.map(({ key, color }) =>
-                  stacked ? (
-                    <Bar
-                      key={key}
-                      value={row.values[key]}
-                      max={top}
-                      color={color}
-                      className="w-full max-w-6 shrink last:rounded-t"
-                    />
-                  ) : (
+                {stacked ? (
+                  <Stack series={up} row={row} max={top} />
+                ) : (
+                  up.map(({ key, color }) => (
                     // keeps its place without a value
                     <div
                       key={key}
@@ -138,23 +167,20 @@ export function BarChart({
                         className="w-full rounded-t"
                       />
                     </div>
-                  ),
+                  ))
+                )}
+                {beside.length > 0 && (
+                  <Stack series={beside} row={row} max={top} />
                 )}
               </div>
               {down && bottom > 0 && (
                 <div
-                  className={`flex w-4/5 ${gap} flex-col items-center`}
+                  className={`flex w-4/5 ${within} justify-center`}
                   style={{ height: `${zero}%` }}
                 >
-                  {down.map(({ key, color }) => (
-                    <Bar
-                      key={key}
-                      value={row.values[key]}
-                      max={bottom}
-                      color={color}
-                      className="w-full max-w-6 shrink last:rounded-b"
-                    />
-                  ))}
+                  <Stack series={down} row={row} max={bottom} down />
+                  {/* below the first stack only */}
+                  {beside.length > 0 && <div className="max-w-6 flex-1" />}
                 </div>
               )}
             </div>
@@ -166,9 +192,9 @@ export function BarChart({
         />
         {shown && active !== undefined && (
           <div
-            className="pointer-events-none absolute top-0 z-10 rounded-md border bg-popover px-2 py-1.5 text-xs shadow-md"
+            className="pointer-events-none absolute top-0 z-10 max-w-48 rounded-md border bg-popover px-2 py-1.5 text-xs shadow-md"
             // beside the row, but on narrow screens never beyond the edge:
-            // it is less than 12rem wide
+            // it is at most 12rem wide
             style={
               active < rows.length / 2
                 ? {
@@ -180,13 +206,13 @@ export function BarChart({
             }
           >
             <p className="font-medium">{labels.name(shown)}</p>
-            {listed.map(({ key, name, color }) => (
+            {[...listed, ...beside].map(({ key, name, color }) => (
               <p
                 key={key}
-                className="flex items-center gap-1.5 whitespace-nowrap"
+                className={`flex items-center gap-1.5 whitespace-nowrap ${key === beside[0]?.key ? "mt-1 border-t pt-1" : ""}`}
               >
-                <span className={`size-2 rounded-sm ${color ?? ""}`} />
-                {name}
+                <span className={`size-2 shrink-0 rounded-sm ${color ?? ""}`} />
+                <span className="truncate">{name}</span>
                 <span className="ml-auto pl-2 tabular-nums">
                   {formatKwh(shown.values[key])}
                 </span>
@@ -270,16 +296,29 @@ export function ValueTable({
   );
 }
 
+export function ConsumerNote({ asTable }: { asTable: boolean }) {
+  return (
+    <>
+      {!asTable &&
+        "Linker Balken: woher der Strom kam. Rechter Balken: welche Verbraucher ihn nutzten. "}
+      Übriges ist alles ohne eigene Messung.{" "}
+    </>
+  );
+}
+
 // `totals` are the sums of all rows, null where some are missing.
 export function Legend({
+  title,
   listed,
   totals,
 }: {
+  title?: string;
   listed: Series[];
   totals: Record<string, number | null>;
 }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {title && <li className="text-muted-foreground">{title}:</li>}
       {listed.map(({ key, name, color }) => (
         <li key={key} className="flex items-center gap-1.5">
           {color && <span className={`size-2.5 rounded-sm ${color}`} />}

@@ -25,6 +25,11 @@
     --color-series-2: var(--series-2);
     --color-series-3: var(--series-3);
     --color-series-4: var(--series-4);
+    --color-consumer-1: var(--consumer-1);
+    --color-consumer-2: var(--consumer-2);
+    --color-consumer-3: var(--consumer-3);
+    --color-consumer-more: var(--consumer-more);
+    --color-consumer-rest: var(--consumer-rest);
     --color-ring: var(--ring);
     --color-input: var(--input);
     --color-border: var(--border);
@@ -78,6 +83,13 @@
     --series-3: #00b894;
     /* battery, drawn next to the others */
     --series-4: #5b3bb0;
+    /* single consumers in a bar of their own, stacked in this order: checked
+       for colour blindness; greys for all others and what nobody measured */
+    --consumer-1: #ee7fac;
+    --consumer-2: #008a17;
+    --consumer-3: #f2a600;
+    --consumer-more: #6b6b6b;
+    --consumer-rest: #b8b8b8;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
@@ -117,6 +129,11 @@
     --series-2: #e76624;
     --series-3: #00a888;
     --series-4: #7449cf;
+    --consumer-1: #e24d8b;
+    --consumer-2: #0b7f1a;
+    --consumer-3: #d28e05;
+    --consumer-more: #a3a3a3;
+    --consumer-rest: #5c5c5c;
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);

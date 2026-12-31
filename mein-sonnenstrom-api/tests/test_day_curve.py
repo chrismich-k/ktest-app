@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 from test_access import READINGS, SYSTEM, Owned
+from test_consumers import send
 
 DAY = "2026-03-02"
 # local midnight, in winter time
@@ -147,3 +148,36 @@ def test_nearest_day_with_readings(owner: TestClient) -> None:
         "2026-03-02",
         "2026-03-07",
     )
+
+
+def test_consumers(owner: TestClient) -> None:
+    owned = Owned(owner)
+    add_production(owned)
+
+    def at(quarter: float) -> str:
+        return (MIDNIGHT + timedelta(minutes=15 * quarter)).isoformat()
+
+    # 0.4 kWh an hour from 10:30 on, reset at 12, no Wi-Fi from 14 to 16
+    # o'clock, off from 17 on
+    states = [
+        (at(q), 5 + (q - 42) * 0.1 if q < 48 else (q - 48) * 0.1)
+        for q in (*range(42, 57), *range(64, 69))
+    ]
+    # a reset loses the energy just before it
+    send(owned.device_key, "Fridge", *states)
+    found = curve(owned)
+    assert [c["name"] for c in found["consumers"]] == ["Desk", "Fridge"]
+    desk, fridge = (c["id"] for c in found["consumers"])
+    used = [hour["consumers_kwh"] for hour in found["hours"]]
+    assert {hour[desk] for hour in used} == {None}
+    assert {i: h[fridge] for i, h in enumerate(used) if h[fridge]} == {
+        10: 0.2,
+        11: 0.3,
+        12: 0.4,
+        13: 0.4,
+        16: 0.4,
+    }
+    # as sums the same, but the energy without Wi-Fi is known then
+    response = owner.get(owned.path(SYSTEM + "/month-curve"))
+    days = [day["consumers_kwh"][fridge] for day in response.json()["days"]]
+    assert days == [None, 2.5, *[None] * 29]

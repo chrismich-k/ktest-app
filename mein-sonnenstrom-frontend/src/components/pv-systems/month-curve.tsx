@@ -1,5 +1,10 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { BarChart, Legend, ValueTable } from "@/components/pv-systems/bar-chart";
+import {
+  BarChart,
+  ConsumerNote,
+  Legend,
+  ValueTable,
+} from "@/components/pv-systems/bar-chart";
 import {
   CurveSection,
   type CurveProps,
@@ -7,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { useMonthCurve, type MonthCurve } from "@/lib/api";
 import {
+  consumerSeries,
   consumptionRows,
   consumptionSeries,
   DAYS,
@@ -27,9 +33,11 @@ type Props = {
 };
 
 function Production({ month, asTable, onPick }: Props) {
-  const rows: Row[] = month.days.map(({ day, ...values }) => ({
-    start: day,
-    values,
+  const rows: Row[] = month.days.map((day) => ({
+    start: day.day,
+    values: Object.fromEntries(
+      MONTH_PRODUCTION.map(({ key }) => [key, day[key]]),
+    ),
   }));
   return (
     <>
@@ -64,6 +72,7 @@ function Consumption({ month, asTable, onPick }: Props) {
   const rows = consumptionRows(monthAsCurve(month));
   const totals = monthTotals(month);
   const { up, down, listed } = consumptionSeries(month.has_battery);
+  const beside = consumerSeries(monthAsCurve(month));
   if (!totals)
     return (
       <p className="text-muted-foreground">
@@ -80,11 +89,14 @@ function Consumption({ month, asTable, onPick }: Props) {
           `Die Summen gelten für ${totals.days === 1 ? "einen Tag" : `${totals.days} Tage`} mit allen Zählerständen.`}
       </p>
       <Legend listed={listed} totals={totals.values} />
+      {beside.length > 0 && (
+        <Legend title="Verbraucher" listed={beside} totals={totals.values} />
+      )}
       {asTable ? (
         <ValueTable
           rows={rows}
           labels={DAYS}
-          listed={listed}
+          listed={[...listed, ...beside]}
           onPick={onPick}
         />
       ) : (
@@ -93,6 +105,7 @@ function Consumption({ month, asTable, onPick }: Props) {
           labels={DAYS}
           up={up}
           down={down}
+          beside={beside}
           listed={listed}
           stacked
           onPick={onPick}
@@ -105,6 +118,7 @@ function Consumption({ month, asTable, onPick }: Props) {
         {month.has_battery
           ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
+        {beside.length > 0 && <ConsumerNote asTable={asTable} />}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
     </>

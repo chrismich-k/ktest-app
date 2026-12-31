@@ -2,6 +2,7 @@
 /api/me/pv-systems/{id}/month-curve."""
 
 import uuid
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from typing import Annotated
 
@@ -11,15 +12,16 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser
+from mein_sonnenstrom.api.consumers import consumer_energy, consumers_of
 from mein_sonnenstrom.api.day_curve import (
+    ConsumerName,
     battery_since,
     computed_energy,
     days_with_readings,
-    hour_bounds,
     metered_energy,
-    midnight,
 )
 from mein_sonnenstrom.api.db import DbSession
+from mein_sonnenstrom.api.energy import hour_bounds, midnight
 from mein_sonnenstrom.api.models import Meter, MeterReading
 from mein_sonnenstrom.api.open_meteo import Source
 from mein_sonnenstrom.api.pv_systems import get_system
@@ -38,6 +40,8 @@ class Day(BaseModel):
     grid_import_kwh: float | None
     battery_charge_kwh: float | None
     battery_discharge_kwh: float | None
+    # single consumers by their ID, see consumer_energy()
+    consumers_kwh: dict[uuid.UUID, float | None]
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecasts of the days before
@@ -50,6 +54,8 @@ class MonthCurve(BaseModel):
     # all with a day with many readings, in the order of time
     months: list[str]
     has_battery: bool
+    # all of the PV system, the oldest first, so that the order stays
+    consumers: list[ConsumerName]
     # the newest day with readings counts until then, if it is in this month
     # and not complete
     until: datetime | None
@@ -117,17 +123,21 @@ def read_month_curve(
 
     since = battery_since(session, system_id)
 
-    def metered(meter: Meter) -> list[float | None]:
-        values = metered_energy(session, system_id, meter, bounds, MAX_GAP)
+    def per_day(
+        energy: Callable[[list[datetime]], list[float | None]],
+    ) -> list[float | None]:
+        values = energy(bounds)
         if until is not None:
             i = ends.index(until)
             values[i] = (
-                metered_energy(
-                    session, system_id, meter, [bounds[i], until], MAX_GAP
-                )[0]
-                if until > bounds[i]
-                else None
+                energy([bounds[i], until])[0] if until > bounds[i] else None
             )
+        return values
+
+    def metered(meter: Meter) -> list[float | None]:
+        values = per_day(
+            lambda b: metered_energy(session, system_id, meter, b, MAX_GAP)
+        )
         if meter in (Meter.BATTERY_CHARGE, Meter.BATTERY_DISCHARGE):
             # nothing went through it before there was one
             return [
@@ -135,6 +145,14 @@ def read_month_curve(
                 for value, end in zip(values, ends, strict=True)
             ]
         return values
+
+    def used(consumer_id: uuid.UUID) -> list[float | None]:
+        return per_day(
+            lambda b: consumer_energy(session, consumer_id, b, MAX_GAP)
+        )
+
+    consumers = consumers_of(session, system_id)
+    energy_of = {c.id: used(c.id) for c in consumers}
 
     hours = hour_bounds(bounds[0], bounds[-1])
 
@@ -146,6 +164,7 @@ def read_month_curve(
         ]
 
     columns = zip(
+        range(count),
         days,
         metered(Meter.PRODUCTION),
         metered(Meter.FEED_IN),
@@ -160,6 +179,7 @@ def read_month_curve(
         month=month,
         months=months,
         has_battery=since is not None and since < bounds[-1],
+        consumers=[ConsumerName(id=c.id, name=c.name) for c in consumers],
         until=until,
         days=[
             Day(
@@ -168,10 +188,14 @@ def read_month_curve(
                 feed_in_kwh=fed,
                 grid_import_kwh=taken,
                 battery_charge_kwh=charged,
-                battery_discharge_kwh=discharged,
+                battery_discharge_kwh=out,
+                consumers_kwh={
+                    consumer: energy[i]
+                    for consumer, energy in energy_of.items()
+                },
                 computed_kwh=c,
                 forecast_kwh=f,
             )
-            for day, produced, fed, taken, charged, discharged, c, f in columns
+            for i, day, produced, fed, taken, charged, out, c, f in columns
         ],
     )

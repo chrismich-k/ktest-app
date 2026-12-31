@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { BarChart, Legend, ValueTable } from "@/components/pv-systems/bar-chart";
+import {
+  BarChart,
+  ConsumerNote,
+  Legend,
+  ValueTable,
+} from "@/components/pv-systems/bar-chart";
 import {
   CurveSection,
   type CurveProps,
@@ -9,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDayCurve, type DayCurve } from "@/lib/api";
 import {
+  consumerSeries,
   consumptionRows,
   consumptionSeries,
   consumptionTotals,
@@ -55,7 +61,10 @@ function DayPicker({
 
 // the hours with sun, and one around them
 function productionRows({ hours }: DayCurve): Row[] {
-  const rows: Row[] = hours.map(({ start, ...values }) => ({ start, values }));
+  const rows: Row[] = hours.map((hour) => ({
+    start: hour.start,
+    values: Object.fromEntries(PRODUCTION.map(({ key }) => [key, hour[key]])),
+  }));
   const lit = rows.flatMap(({ values }, i) =>
     PRODUCTION.some(({ key }) => (values[key] ?? 0) > 0.005) ? [i] : [],
   );
@@ -120,6 +129,7 @@ function Consumption({
   const rows = consumptionRows(curve);
   const totals = consumptionTotals(curve);
   const { up, down, listed } = consumptionSeries(curve.has_battery);
+  const beside = consumerSeries(curve);
   if (rows.every(({ values }) => values.own === null))
     return (
       <p className="text-muted-foreground">
@@ -136,14 +146,22 @@ function Consumption({
         </p>
       )}
       <Legend listed={listed} totals={totals?.values ?? {}} />
+      {beside.length > 0 && (
+        <Legend
+          title="Verbraucher"
+          listed={beside}
+          totals={totals?.values ?? {}}
+        />
+      )}
       {asTable ? (
-        <ValueTable rows={rows} labels={HOURS} listed={listed} />
+        <ValueTable rows={rows} labels={HOURS} listed={[...listed, ...beside]} />
       ) : (
         <BarChart
           rows={rows}
           labels={HOURS}
           up={up}
           down={down}
+          beside={beside}
           listed={listed}
           stacked
         />
@@ -155,6 +173,7 @@ function Consumption({
         {curve.has_battery
           ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. Je nach Gerät sind die Akku-Werte pro Stunde nur Näherungen. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
+        {beside.length > 0 && <ConsumerNote asTable={asTable} />}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
     </>
