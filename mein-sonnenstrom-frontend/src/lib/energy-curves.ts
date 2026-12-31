@@ -380,16 +380,39 @@ function feedInPayment(hours: Hour[]) {
   return { energy, paid };
 }
 
+// The same for energy that was not fed in, as the grid operator counts it:
+// production less feed-in, whatever went through a battery. Null if none of
+// the hours or days has a tariff for it.
+function ownUsePayment(hours: Hour[]) {
+  const withTariff = hours.filter((hour) => hour.own_use_tariff_ct !== null);
+  if (withTariff.length === 0) return null;
+  let energy = 0;
+  let paid = 0;
+  for (const tariff of new Set(withTariff.map((h) => h.own_use_tariff_ct))) {
+    const sum = withTariff
+      .filter((hour) => hour.own_use_tariff_ct === tariff)
+      .reduce(
+        (total, { metered_kwh, feed_in_kwh }) =>
+          total + (metered_kwh ?? 0) - (feed_in_kwh ?? 0),
+        0,
+      );
+    energy += Math.max(0, sum);
+    paid += (Math.max(0, sum) * (tariff ?? 0)) / 100;
+  }
+  return { energy, paid };
+}
+
 // In euros; null without a price or tariff.
 export type Money = {
   grid: ReturnType<typeof gridCosts> | null;
   feedIn: ReturnType<typeof feedInPayment> | null;
+  ownUse: ReturnType<typeof ownUsePayment>;
 };
 
 // Of the hours the sums of consumptionTotals are for, but with the base price
 // of the whole day.
 export function dayMoney(curve: DayCurve): Money {
-  if (!consumptionTotals(curve)) return { grid: null, feedIn: null };
+  if (!consumptionTotals(curve)) return { grid: null, feedIn: null, ownUse: null };
   const rows = consumptionRows(curve);
   const hours = curve.hours.filter((_, i) => rows[i].values.own !== null);
   return {
@@ -400,6 +423,7 @@ export function dayMoney(curve: DayCurve): Money {
     feedIn: hours.some((hour) => hour.feed_in_tariff_ct === null)
       ? null
       : feedInPayment(hours),
+    ownUse: ownUsePayment(hours),
   };
 }
 
@@ -424,6 +448,7 @@ export function monthMoney(month: MonthCurve) {
     grid:
       priced.length > 0 ? gridCosts({ ...curve, hours: priced }, basePrice) : null,
     feedIn: paid.length > 0 ? feedInPayment(paid) : null,
+    ownUse: ownUsePayment(paid),
     withoutPrice: count - priced.length,
     withoutTariff: count - paid.length,
   };

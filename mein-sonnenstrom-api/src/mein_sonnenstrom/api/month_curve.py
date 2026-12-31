@@ -52,6 +52,8 @@ class Day(BaseModel):
     energy_price_ct: float | None
     # for a kWh fed in
     feed_in_tariff_ct: float | None
+    # for a kWh produced, but not fed in
+    own_use_tariff_ct: float | None
     base_price_eur: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
@@ -175,6 +177,7 @@ def read_month_curve(
     all_tariffs = tariffs_of(session, system_id)
     paid = [price_on(all_tariffs, day) for day in days]
     tariffs = [tariff.energy_price_ct if tariff else None for tariff in paid]
+    own_use_tariffs = [t.own_use_price_ct if t else None for t in paid]
 
     hours = hour_bounds(bounds[0], bounds[-1])
 
@@ -217,6 +220,7 @@ def read_month_curve(
                 },
                 energy_price_ct=prices[i],
                 feed_in_tariff_ct=tariffs[i],
+                own_use_tariff_ct=own_use_tariffs[i],
                 base_price_eur=base_prices[i],
                 computed_kwh=c,
                 forecast_kwh=f,

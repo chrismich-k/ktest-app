@@ -196,7 +196,7 @@ export function PvSystemCard({ system }: { system: PvSystem }) {
             <PriceSection
               systemId={system.id}
               kind="feed-in-tariffs"
-              firstDay={system.commissioned_on ?? undefined}
+              commissionedOn={system.commissioned_on ?? undefined}
             />
             <ComparisonSection system={system} />
           </div>

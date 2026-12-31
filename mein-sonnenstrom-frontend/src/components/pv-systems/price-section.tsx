@@ -56,6 +56,23 @@ const TEXTS: Record<
 const MAX_ENERGY_PRICE = 500
 const MAX_BASE_PRICE = 10_000
 
+// PV systems of these years are also paid for energy they do not feed in; the
+// later ones by the share of it, which the API does not know about
+const OWN_USE_FROM = "2009-01-01"
+const OWN_USE_BY_SHARE_FROM = "2010-07-01"
+const OWN_USE_UNTIL = "2012-03-31"
+
+const mayHaveOwnUse = (commissionedOn?: string) =>
+  commissionedOn === undefined ||
+  (commissionedOn >= OWN_USE_FROM && commissionedOn <= OWN_USE_UNTIL)
+
+const ownUseHint = (commissionedOn?: string) =>
+  commissionedOn === undefined
+    ? "Freiwillig. Gibt es nur für Anlagen, die von 2009 bis März 2012 in Betrieb gingen."
+    : commissionedOn >= OWN_USE_BY_SHARE_FROM
+      ? "Freiwillig. Bei deiner Anlage hängt der Satz vom Anteil des Eigenverbrauchs ab. Trag den Durchschnitt aus deiner Abrechnung ein."
+      : "Freiwillig. Für Strom, den du erzeugst und selbst verbrauchst."
+
 // base prices are stored per year; as an amount per month if that is exact
 function basePriceParts(perYear: number): { amount: number; unit: Unit } {
   const cents = Math.round(perYear * 100)
@@ -78,14 +95,14 @@ function PriceForm({
   kind,
   price,
   prices,
-  firstDay,
+  commissionedOn,
   onDone,
 }: {
   systemId: string
   kind: PriceKind
   price?: Price // to be changed
   prices: Price[]
-  firstDay?: string // suggested for a new one
+  commissionedOn?: string
   onDone: () => void
 }) {
   const save = useSavePrice(systemId, kind)
@@ -97,19 +114,34 @@ function PriceForm({
   const input = (value?: number) =>
     value === undefined ? "" : String(value).replace(".", ",")
   const [from, setFrom] = useState(
-    price?.valid_from ?? firstDay ?? toLocalTime(new Date()).slice(0, 10),
+    price?.valid_from ??
+      // the first tariff probably starts with the PV system
+      (kind === "feed-in-tariffs" && prices.length === 0
+        ? commissionedOn
+        : undefined) ??
+      toLocalTime(new Date()).slice(0, 10),
   )
   const [energyPrice, setEnergyPrice] = useState(input(price?.energy_price_ct))
   const [basePrice, setBasePrice] = useState(input(base?.amount))
   const [unit, setUnit] = useState<Unit>(base?.unit ?? "month")
+  const [ownUsePrice, setOwnUsePrice] = useState(
+    input(price?.own_use_price_ct ?? undefined),
+  )
   const [submitted, setSubmitted] = useState(false)
   const unitId = useId()
 
   const ct = parseNumber(energyPrice)
+  const hasOwnUse =
+    kind === "feed-in-tariffs" &&
+    (mayHaveOwnUse(commissionedOn) || (price?.own_use_price_ct ?? null) !== null)
+  const ownUseCt = parseNumber(ownUsePrice)
   const amount = parseNumber(basePrice)
   const perYear =
     amount === null ? null : Math.round(amount * (unit === "month" ? 1200 : 100)) / 100
-  const errors: Record<"from" | "energy" | "base", string | undefined> = {
+  const errors: Record<
+    "from" | "energy" | "base" | "ownUse",
+    string | undefined
+  > = {
     from:
       from === ""
         ? "Bitte gib ein Datum ein."
@@ -123,6 +155,10 @@ function PriceForm({
       !texts.hasBasePrice || inRange(perYear, MAX_BASE_PRICE)
         ? undefined
         : "Bitte gib den Preis in Euro ein, z. B. 12,50.",
+    ownUse:
+      ownUsePrice.trim() === "" || inRange(ownUseCt, MAX_ENERGY_PRICE)
+        ? undefined
+        : "Bitte gib eine Zahl in Cent ein, z. B. 22,76, oder lass das Feld leer.",
   }
   const shown: Partial<typeof errors> = submitted ? errors : {}
 
@@ -135,6 +171,10 @@ function PriceForm({
         valid_from: from,
         energy_price_ct: Math.round(ct * 1000) / 1000,
         ...(perYear !== null && { base_price_eur_per_year: perYear }),
+        ...(hasOwnUse && {
+          own_use_price_ct:
+            ownUseCt === null ? null : Math.round(ownUseCt * 1000) / 1000,
+        }),
       },
       { onSuccess: onDone },
     )
@@ -172,6 +212,18 @@ function PriceForm({
           error={shown.energy}
           onValue={setEnergyPrice}
         />
+        {hasOwnUse && (
+          <Field
+            label="Vergüteter Eigenverbrauch (ct/kWh)"
+            inputMode="decimal"
+            autoComplete="off"
+            value={ownUsePrice}
+            placeholder="z. B. 22,76"
+            hint={ownUseHint(commissionedOn)}
+            error={shown.ownUse}
+            onValue={setOwnUsePrice}
+          />
+        )}
         {texts.hasBasePrice && (
           <>
             <Field
@@ -253,6 +305,8 @@ function PriceRow({
             {base &&
               perYear !== undefined &&
               `, Grundpreis ${formatEuros(base.amount)} pro ${base.unit === "month" ? "Monat" : "Jahr"} (${formatEuros(perYear / 365)} pro Tag)`}
+            {(price.own_use_price_ct ?? null) !== null &&
+              `, Eigenverbrauch ${formatNumber(price.own_use_price_ct ?? 0)} ct/kWh`}
           </p>
         </div>
         {!confirming && (
@@ -309,12 +363,11 @@ function PriceRow({
 export function PriceSection({
   systemId,
   kind,
-  firstDay,
+  commissionedOn,
 }: {
   systemId: string
   kind: PriceKind
-  // the first one probably starts then
-  firstDay?: string
+  commissionedOn?: string
 }) {
   const texts = TEXTS[kind]
   const { data: prices, error } = usePrices(systemId, kind)
@@ -364,7 +417,7 @@ export function PriceSection({
             kind={kind}
             price={edited}
             prices={prices}
-            firstDay={prices.length === 0 ? firstDay : undefined}
+            commissionedOn={commissionedOn}
             onDone={done}
           />
         ) : (

@@ -278,13 +278,20 @@ class FeedInTariff(Base):
     starts, see feed_in_tariffs.py."""
 
     __tablename__ = "feed_in_tariff"
-    __table_args__ = (CheckConstraint("energy_price_ct >= 0", name="price"),)
+    __table_args__ = (
+        CheckConstraint("energy_price_ct >= 0", name="price"),
+        CheckConstraint("own_use_price_ct >= 0", name="own_use_price"),
+    )
 
     pv_system_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("pv_system.id", ondelete="CASCADE"), primary_key=True
     )
     valid_from: Mapped[date] = mapped_column(primary_key=True)
     energy_price_ct: Mapped[float] = mapped_column(
+        Numeric(6, 3, asdecimal=False)
+    )
+    # for energy not fed in; only PV systems of 2009 to March 2012 get it
+    own_use_price_ct: Mapped[float | None] = mapped_column(
         Numeric(6, 3, asdecimal=False)
     )
 

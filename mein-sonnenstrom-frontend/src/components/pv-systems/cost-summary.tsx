@@ -25,10 +25,16 @@ function Amount({
 
 // What electricity cost and what the PV system saved and earned; nothing
 // without prices.
-export function CostSummary({ money: { grid, feedIn } }: { money: Money }) {
+export function CostSummary({
+  money: { grid, feedIn, ownUse },
+}: {
+  money: Money;
+}) {
   if (!grid && !feedIn) return null;
   return (
-    <dl className="flex flex-wrap gap-2">
+    <dl
+      className={`gap-2 ${grid && ownUse ? "grid sm:grid-cols-2" : "flex flex-wrap"}`}
+    >
       {grid && (
         <>
           <Amount
@@ -48,6 +54,13 @@ export function CostSummary({ money: { grid, feedIn } }: { money: Money }) {
           label="Einspeisevergütung"
           value={feedIn.paid}
           note={`für ${formatKwh(feedIn.energy)} ins Netz`}
+        />
+      )}
+      {ownUse && (
+        <Amount
+          label="Vergüteter Eigenverbrauch"
+          value={ownUse.paid}
+          note={`für ${formatKwh(ownUse.energy)}, erzeugt und nicht eingespeist`}
         />
       )}
     </dl>

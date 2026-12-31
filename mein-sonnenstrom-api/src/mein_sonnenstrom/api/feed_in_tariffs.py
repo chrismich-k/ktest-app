@@ -3,6 +3,12 @@
 
 Valid from a local day on until the next one starts, like the prices in
 electricity_prices.py. A list of its own, since both change independently.
+
+PV systems commissioned from 2009 to March 2012 are also paid for energy used
+in the house itself (section 33 (2) EEG 2009): what was produced, but not fed
+in. Until June 2010 there is one price. Later ones have two, depending on the
+share of a year's production; this is not modelled, their owners can enter
+the average.
 """
 
 import uuid
@@ -27,6 +33,7 @@ class TariffIn(BaseModel):
     model_config = ConfigDict(allow_inf_nan=False)
 
     energy_price_ct: Annotated[float, Field(ge=0, le=500)]
+    own_use_price_ct: Annotated[float | None, Field(ge=0, le=500)] = None
 
 
 class TariffOut(BaseModel):
@@ -35,6 +42,7 @@ class TariffOut(BaseModel):
     valid_from: date
     # per kWh
     energy_price_ct: float
+    own_use_price_ct: float | None
 
 
 def tariffs_of(session: Session, system_id: uuid.UUID) -> list[TariffOut]:
@@ -74,6 +82,7 @@ def save_tariff(
         stored = FeedInTariff(pv_system_id=system_id, valid_from=valid_from)
         session.add(stored)
     stored.energy_price_ct = tariff.energy_price_ct
+    stored.own_use_price_ct = tariff.own_use_price_ct
     session.commit()
     return TariffOut.model_validate(stored)
 

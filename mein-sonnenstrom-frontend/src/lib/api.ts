@@ -301,6 +301,7 @@ export type DayCurve = {
     consumers_kwh: Record<string, number | null>; // by their ID
     energy_price_ct: number | null; // of a kWh from the grid
     feed_in_tariff_ct: number | null; // for a kWh fed in
+    own_use_tariff_ct: number | null; // for a kWh produced, but not fed in
     computed_kwh: number | null; // with the weather that came
     forecast_kwh: number | null; // with the forecast of the day before
   }[];
@@ -497,6 +498,8 @@ export type Price = {
   valid_from: string; // yyyy-mm-dd
   energy_price_ct: number; // per kWh
   base_price_eur_per_year?: number; // not of tariffs
+  // only of tariffs: for energy produced, but not fed in
+  own_use_price_ct?: number | null;
 };
 
 const pricesUrl = (systemId: string, kind: PriceKind) =>
