@@ -5,6 +5,7 @@ import {
   Legend,
   ValueTable,
 } from "@/components/pv-systems/bar-chart";
+import { CostSummary } from "@/components/pv-systems/cost-summary";
 import {
   CurveSection,
   type CurveProps,
@@ -20,6 +21,7 @@ import {
   MONTH_BARS,
   MONTH_PRODUCTION,
   monthAsCurve,
+  monthCosts,
   monthName,
   monthTotals,
   productionTotals,
@@ -73,6 +75,7 @@ function Consumption({ month, asTable, onPick }: Props) {
   const totals = monthTotals(month);
   const { up, down, listed } = consumptionSeries(month.has_battery);
   const beside = consumerSeries(monthAsCurve(month));
+  const costs = monthCosts(month);
   if (!totals)
     return (
       <p className="text-muted-foreground">
@@ -88,6 +91,13 @@ function Consumption({ month, asTable, onPick }: Props) {
         {totals.days < rows.length &&
           `Die Summen gelten für ${totals.days === 1 ? "einen Tag" : `${totals.days} Tage`} mit allen Zählerständen.`}
       </p>
+      {costs && <CostSummary costs={costs} />}
+      {costs && costs.unpriced > 0 && (
+        <p className="text-muted-foreground">
+          Für {costs.unpriced === 1 ? "einen Tag" : `${costs.unpriced} Tage`} ist
+          kein Strompreis eingetragen, sie fehlen in den Kosten.
+        </p>
+      )}
       <Legend listed={listed} totals={totals.values} />
       {beside.length > 0 && (
         <Legend title="Verbraucher" listed={beside} totals={totals.values} />
@@ -119,6 +129,8 @@ function Consumption({ month, asTable, onPick }: Props) {
           ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
         {beside.length > 0 && <ConsumerNote asTable={asTable} />}
+        {costs &&
+          "Die Ersparnis ist der Eigenverbrauch mal Arbeitspreis, ohne Einspeisevergütung. "}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
     </>

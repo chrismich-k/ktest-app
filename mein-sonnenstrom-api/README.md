@@ -237,6 +237,11 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key
+- `GET /api/me/pv-systems/{id}/electricity-prices`,
+  `PUT|DELETE /api/me/pv-systems/{id}/electricity-prices/{valid_from}`: what
+  electricity from the grid costs from a day on (ct per kWh, and the base
+  price in euros per year), until the next price starts. The curves tell the
+  price of each hour or day, and the page calculates the costs.
 - `GET /api/me/pv-systems/{id}/consumers`,
   `DELETE /api/me/pv-systems/{id}/consumers/{consumer_id}`: single consumers
   with their last reading and their energy on that day; `DELETE` also deletes

@@ -6,6 +6,7 @@ import {
   Legend,
   ValueTable,
 } from "@/components/pv-systems/bar-chart";
+import { CostSummary } from "@/components/pv-systems/cost-summary";
 import {
   CurveSection,
   type CurveProps,
@@ -18,6 +19,7 @@ import {
   consumptionRows,
   consumptionSeries,
   consumptionTotals,
+  dayCosts,
   dayName,
   HOURS,
   PRODUCTION,
@@ -130,6 +132,7 @@ function Consumption({
   const totals = consumptionTotals(curve);
   const { up, down, listed } = consumptionSeries(curve.has_battery);
   const beside = consumerSeries(curve);
+  const costs = dayCosts(curve);
   if (rows.every(({ values }) => values.own === null))
     return (
       <p className="text-muted-foreground">
@@ -145,6 +148,7 @@ function Consumption({
           Dach{totals.until !== null && ` (Stand ${totals.until} Uhr)`}.
         </p>
       )}
+      {costs && <CostSummary costs={costs} />}
       <Legend listed={listed} totals={totals?.values ?? {}} />
       {beside.length > 0 && (
         <Legend
@@ -174,6 +178,8 @@ function Consumption({
           ? "Strom aus dem Akku zählt als selbst verbraucht, auch wenn ein Teil davon ins Netz gegangen sein könnte. Je nach Gerät sind die Akku-Werte pro Stunde nur Näherungen. "
           : "Eigenverbrauch ist, was erzeugt, aber nicht eingespeist wurde. "}
         {beside.length > 0 && <ConsumerNote asTable={asTable} />}
+        {costs &&
+          "Die Ersparnis ist der Eigenverbrauch mal Arbeitspreis, ohne Einspeisevergütung. "}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
     </>

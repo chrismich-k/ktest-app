@@ -2,6 +2,13 @@ const number = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 3 })
 
 export const formatNumber = (value: number) => number.format(value)
 
+const euros = new Intl.NumberFormat("de-DE", {
+  style: "currency",
+  currency: "EUR",
+})
+
+export const formatEuros = (value: number) => euros.format(value)
+
 // yyyy-mm-dd as dd.mm.yyyy, without a detour over time zones
 export const formatDate = (date: string) => date.split("-").reverse().join(".")
 

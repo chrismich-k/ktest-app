@@ -249,6 +249,30 @@ class ConsumerReading(Base):
     energy_kwh: Mapped[float] = mapped_column(Numeric(12, 3, asdecimal=False))
 
 
+class ElectricityPrice(Base):
+    """What electricity from the grid costs from a day on, until the next
+    price starts, see electricity_prices.py."""
+
+    __tablename__ = "electricity_price"
+    __table_args__ = (
+        CheckConstraint(
+            "energy_price_ct >= 0 AND base_price_eur_per_year >= 0",
+            name="prices",
+        ),
+    )
+
+    pv_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("pv_system.id", ondelete="CASCADE"), primary_key=True
+    )
+    valid_from: Mapped[date] = mapped_column(primary_key=True)
+    energy_price_ct: Mapped[float] = mapped_column(
+        Numeric(6, 3, asdecimal=False)
+    )
+    base_price_eur_per_year: Mapped[float] = mapped_column(
+        Numeric(7, 2, asdecimal=False)
+    )
+
+
 class DeviceKey(Base):
     """Lets a device add readings to a PV system, see device_keys.py."""
 
