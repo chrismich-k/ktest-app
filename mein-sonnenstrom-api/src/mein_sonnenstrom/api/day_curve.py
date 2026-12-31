@@ -30,6 +30,7 @@ from mein_sonnenstrom.api.energy import (
     hour_bounds,
     midnight,
 )
+from mein_sonnenstrom.api.feed_in_tariffs import tariffs_of
 from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
 from mein_sonnenstrom.api.open_meteo import Source
 from mein_sonnenstrom.api.pv_model import Weather, potential, power
@@ -55,6 +56,8 @@ class Hour(BaseModel):
     consumers_kwh: dict[uuid.UUID, float | None]
     # of a kWh from the grid
     energy_price_ct: float | None
+    # for a kWh fed in
+    feed_in_tariff_ct: float | None
     # with the weather that came: satellite data, some days later
     computed_kwh: float | None
     # with the forecast of the day before
@@ -205,6 +208,7 @@ def read_day_curve(
     consumers = consumers_of(session, system_id)
     used = [consumer_energy(session, c.id, bounds) for c in consumers]
     price = price_on(prices_of(session, system_id), day)
+    tariff = price_on(tariffs_of(session, system_id), day)
     since = battery_since(session, system_id)
     computed = computed_energy(session, system, Source.SATELLITE, bounds)
     forecast = computed_energy(session, system, Source.DAY_AHEAD, bounds)
@@ -230,6 +234,7 @@ def read_day_curve(
                     for consumer, energy in zip(consumers, used, strict=True)
                 },
                 energy_price_ct=price.energy_price_ct if price else None,
+                feed_in_tariff_ct=tariff.energy_price_ct if tariff else None,
                 computed_kwh=c,
                 forecast_kwh=f,
             )

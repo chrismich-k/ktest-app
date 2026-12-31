@@ -85,6 +85,11 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
         f"{SYSTEMS}/{first}/electricity-prices/2026-01-01", json=price
     )
     assert saved.status_code == 200, saved.text
+    tariff = {"energy_price_ct": 7.94}
+    saved = owner.put(
+        f"{SYSTEMS}/{first}/feed-in-tariffs/2026-01-01", json=tariff
+    )
+    assert saved.status_code == 200, saved.text
 
     files = files_of(owner)
     data = json.loads(files["daten.json"])
@@ -93,6 +98,8 @@ def test_has_all_own_data(owner: TestClient, stranger: TestClient) -> None:
     readings = [system.pop("meter_readings") for system in systems]
     consumers = [system.pop("consumers") for system in systems]
     keys = [system.pop("device_keys") for system in systems]
+    tariffs = [system.pop("feed_in_tariffs") for system in systems]
+    assert tariffs == [[{"valid_from": "2026-01-01"} | tariff], []]
     prices = [system.pop("electricity_prices") for system in systems]
     assert prices == [[{"valid_from": "2026-01-01"} | price], []]
     assert systems == owner.get(SYSTEMS).json()

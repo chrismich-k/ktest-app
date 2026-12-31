@@ -29,6 +29,7 @@ from mein_sonnenstrom.api.consumers import consumers_of
 from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.device_keys import DeviceKeyOut, keys_of
 from mein_sonnenstrom.api.electricity_prices import prices_of
+from mein_sonnenstrom.api.feed_in_tariffs import tariffs_of
 from mein_sonnenstrom.api.meter_readings import LOCAL_TIME
 from mein_sonnenstrom.api.models import (
     ConsumerReading,
@@ -55,8 +56,8 @@ Deine Daten aus meinSonnenstrom, Stand {now:%d.%m.%Y, %H:%M} Uhr
 daten.json
   Alles, was zu deinem Konto gespeichert ist: Name und E-Mail-Adresse,
   deine Anlagen mit den Angaben aus dem Marktstammdatenregister, deine
-  Strompreise und alle Zählerstände. Uhrzeiten in UTC, Energie in kWh,
-  Leistung in kW und kWp.
+  Strompreise, Einspeisevergütungen und alle Zählerstände. Uhrzeiten in
+  UTC, Energie in kWh, Leistung in kW und kWp.
   Von den Schlüsseln deiner Geräte stehen nur Name und Zeitpunkt der
   Erstellung und letzten Benutzung da.
 
@@ -140,6 +141,10 @@ def _json(
         data["electricity_prices"] = [
             price.model_dump(mode="json")
             for price in prices_of(session, system.id)
+        ]
+        data["feed_in_tariffs"] = [
+            tariff.model_dump(mode="json")
+            for tariff in tariffs_of(session, system.id)
         ]
         yield (",\n" if number else "\n") + text(data).removesuffix("\n}")
         yield ',\n "meter_readings": {'

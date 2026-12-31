@@ -300,6 +300,7 @@ export type DayCurve = {
     battery_discharge_kwh: number | null;
     consumers_kwh: Record<string, number | null>; // by their ID
     energy_price_ct: number | null; // of a kWh from the grid
+    feed_in_tariff_ct: number | null; // for a kWh fed in
     computed_kwh: number | null; // with the weather that came
     forecast_kwh: number | null; // with the forecast of the day before
   }[];
@@ -488,63 +489,64 @@ export function useDeleteConsumer(systemId: string) {
   });
 }
 
-// of electricity from the grid, valid until the next one starts
-export type ElectricityPrice = {
+// what electricity from the grid costs, or what is paid for energy fed in;
+// valid until the next one of its kind starts
+export type PriceKind = "electricity-prices" | "feed-in-tariffs";
+
+export type Price = {
   valid_from: string; // yyyy-mm-dd
   energy_price_ct: number; // per kWh
-  base_price_eur_per_year: number;
+  base_price_eur_per_year?: number; // not of tariffs
 };
 
-const electricityPrices = (systemId: string) =>
-  `${pvSystems}/${systemId}/electricity-prices`;
+const pricesUrl = (systemId: string, kind: PriceKind) =>
+  `${pvSystems}/${systemId}/${kind}`;
 
 // in the order of their time
-export function useElectricityPrices(systemId: string) {
+export function usePrices(systemId: string, kind: PriceKind) {
   return useQuery({
-    queryKey: ["electricity-prices", systemId],
-    queryFn: () => request<ElectricityPrice[]>(electricityPrices(systemId)),
+    queryKey: [kind, systemId],
+    queryFn: () => request<Price[]>(pricesUrl(systemId, kind)),
   });
 }
 
-function useRefreshElectricityPrices(systemId: string) {
+function useRefreshPrices(systemId: string, kind: PriceKind) {
   const queryClient = useQueryClient();
   return {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["day-curve", systemId] });
-      return queryClient.invalidateQueries({
-        queryKey: ["electricity-prices", systemId],
-      });
+      return queryClient.invalidateQueries({ queryKey: [kind, systemId] });
     },
   };
 }
 
 // adds a price, or changes the one that starts on the same day
-export function useSaveElectricityPrice(systemId: string) {
+export function useSavePrice(systemId: string, kind: PriceKind) {
   return useMutation({
-    mutationFn: ({ valid_from, ...price }: ElectricityPrice) =>
-      request<ElectricityPrice>(
-        `${electricityPrices(systemId)}/${valid_from}`,
+    mutationFn: ({ valid_from, ...price }: Price) =>
+      request<Price>(
+        `${pricesUrl(systemId, kind)}/${valid_from}`,
         "PUT",
         price,
       ),
-    ...useRefreshElectricityPrices(systemId),
+    ...useRefreshPrices(systemId, kind),
   });
 }
 
-export function useDeleteElectricityPrice(systemId: string) {
+export function useDeletePrice(systemId: string, kind: PriceKind) {
   return useMutation({
     mutationFn: (validFrom: string) =>
-      request<void>(`${electricityPrices(systemId)}/${validFrom}`, "DELETE"),
-    ...useRefreshElectricityPrices(systemId),
+      request<void>(`${pricesUrl(systemId, kind)}/${validFrom}`, "DELETE"),
+    ...useRefreshPrices(systemId, kind),
   });
 }
 
-export function electricityPriceErrorMessage(error: Error) {
+export function priceErrorMessage(error: Error) {
   if (error instanceof ApiError) {
     if (error.status === 404)
-      return "Diesen Strompreis gibt es nicht mehr. Bitte lade die Seite neu.";
+      return "Diesen Eintrag gibt es nicht mehr. Bitte lade die Seite neu.";
     if (error.status === 409)
-      return "Du hast die maximale Anzahl an Strompreisen erreicht.";
+      return "Du hast die maximale Anzahl an Einträgen erreicht.";
   }
   return errorMessage(error);
 }

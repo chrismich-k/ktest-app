@@ -20,6 +20,7 @@ READINGS = SYSTEM + "/meter-readings"
 KEYS = SYSTEM + "/device-keys"
 CONSUMERS = SYSTEM + "/consumers"
 PRICES = SYSTEM + "/electricity-prices"
+TARIFFS = SYSTEM + "/feed-in-tariffs"
 
 NEW_SYSTEM = {
     "name": "Roof",
@@ -28,6 +29,7 @@ NEW_SYSTEM = {
 BODIES: dict[tuple[str, str], Any] = {
     ("PUT", SYSTEM): NEW_SYSTEM | {"name": "Changed"},
     ("POST", KEYS): {"name": "Logger"},
+    ("PUT", TARIFFS + "/{valid_from}"): {"energy_price_ct": 7},
     ("PUT", PRICES + "/{valid_from}"): {
         "energy_price_ct": 35,
         "base_price_eur_per_year": 120,
@@ -108,6 +110,10 @@ class Owned:
             json={"energy_price_ct": 30, "base_price_eur_per_year": 100},
         )
         assert price.status_code == 200, price.text
+        tariff = owner.put(
+            self.path(TARIFFS) + "/2026-01-01", json={"energy_price_ct": 8}
+        )
+        assert tariff.status_code == 200, tariff.text
         self.valid_from = "2026-01-01"
         self.consumer_id = owner.get(self.path(CONSUMERS)).json()[0]["id"]
 
@@ -134,6 +140,7 @@ class Owned:
                 self.path(KEYS),
                 self.path(CONSUMERS),
                 self.path(PRICES),
+                self.path(TARIFFS),
             )
         ]
         assert all(r.status_code == 200 for r in responses)

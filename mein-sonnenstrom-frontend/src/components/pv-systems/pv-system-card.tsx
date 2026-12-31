@@ -10,9 +10,9 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { ComparisonSection } from "@/components/pv-systems/comparison-section"
-import { ElectricityPrices } from "@/components/pv-systems/electricity-prices"
 import { ForecastSection } from "@/components/pv-systems/forecast-section"
 import { MeterReadings } from "@/components/pv-systems/meter-readings"
+import { PriceSection } from "@/components/pv-systems/price-section"
 import { PvSystemForm } from "@/components/pv-systems/pv-system-form"
 import {
   errorMessage,
@@ -192,7 +192,12 @@ export function PvSystemCard({ system }: { system: PvSystem }) {
             <Summary system={system} />
             {system.location && <ForecastSection system={system} />}
             <MeterReadings system={system} />
-            <ElectricityPrices systemId={system.id} />
+            <PriceSection systemId={system.id} kind="electricity-prices" />
+            <PriceSection
+              systemId={system.id}
+              kind="feed-in-tariffs"
+              firstDay={system.commissioned_on ?? undefined}
+            />
             <ComparisonSection system={system} />
           </div>
         )}
