@@ -236,6 +236,9 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
   the last full hour only that all its meters have (`until`)
 - `GET /api/me/pv-systems/{id}/year-curve?year=2026`: the same for all days of
   a year, which the page sums up per month
+- All three curves also tell where the energy of each consumer came from
+  (`consumers_sources`: roof, battery, grid). That is not measured: a consumer
+  is taken to have the same mix as the whole household in each hour.
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key

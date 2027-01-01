@@ -5,6 +5,7 @@ import {
   Legend,
   ValueTable,
 } from "@/components/pv-systems/bar-chart";
+import { ConsumerShares } from "@/components/pv-systems/consumer-shares";
 import {
   CostSummary,
   MissingPrices,
@@ -149,6 +150,7 @@ export function PeriodConsumption({
           "Die Ersparnis ist der Eigenverbrauch mal Arbeitspreis. "}
         Wo Zählerstände fehlen, fehlt auch der Wert.
       </p>
+      <ConsumerShares curve={daysAsCurve(period)} />
     </>
   );
 }

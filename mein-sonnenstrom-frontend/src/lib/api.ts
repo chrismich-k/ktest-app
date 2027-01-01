@@ -299,6 +299,12 @@ export type DayCurve = {
     battery_charge_kwh: number | null;
     battery_discharge_kwh: number | null;
     consumers_kwh: Record<string, number | null>; // by their ID
+    // where that came from, by the mix of the household in each hour; less
+    // than the above where a meter's readings are missing
+    consumers_sources: Record<
+      string,
+      { roof_kwh: number; battery_kwh: number; grid_kwh: number } | null
+    >;
     energy_price_ct: number | null; // of a kWh from the grid
     feed_in_tariff_ct: number | null; // for a kWh fed in
     own_use_tariff_ct: number | null; // for a kWh produced, but not fed in

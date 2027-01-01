@@ -83,33 +83,41 @@ def consumers_of(session: Session, system_id: uuid.UUID) -> list[Consumer]:
     )
 
 
+def consumer_states(
+    session: Session, consumer_id: uuid.UUID, start: datetime, end: datetime
+) -> list[State]:
+    """The readings in this time and the nearest ones around it, as a counter
+    that never falls."""
+    at = ConsumerReading.read_at
+    readings = select(at, ConsumerReading.energy_kwh).where(
+        ConsumerReading.consumer_id == consumer_id
+    )
+    queries = (
+        readings.where(at < start).order_by(at.desc()).limit(1),
+        readings.where(at.between(start, end)),
+        readings.where(at > end).order_by(at).limit(1),
+    )
+    return without_resets(
+        sorted(
+            (row.read_at.astimezone(UTC), row.energy_kwh)
+            for query in queries
+            for row in session.execute(query)
+        )
+    )
+
+
 def consumer_energy(
-    session: Session,
-    consumer_id: uuid.UUID,
+    states: list[State],
     bounds: list[datetime],
     max_gap: timedelta = MAX_GAP,
 ) -> list[float | None]:
     """Between each two of the bounds. What the consumer used before its first
     or after its last reading is unknown, so there only the measured part
     counts; None without any, or where readings are missing in between."""
-    at = ConsumerReading.read_at
-    readings = select(at, ConsumerReading.energy_kwh).where(
-        ConsumerReading.consumer_id == consumer_id
-    )
-    queries = (
-        readings.where(at < bounds[0]).order_by(at.desc()).limit(1),
-        readings.where(at.between(bounds[0], bounds[-1])),
-        readings.where(at > bounds[-1]).order_by(at).limit(1),
-    )
-    states = sorted(
-        (row.read_at.astimezone(UTC), row.energy_kwh)
-        for query in queries
-        for row in session.execute(query)
-    )
     if not states:
         return [None] * (len(bounds) - 1)
     measured = [min(max(b, states[0][0]), states[-1][0]) for b in bounds]
-    energy = energy_between(without_resets(states), measured, max_gap)
+    energy = energy_between(states, measured, max_gap)
     return [
         value if start < end else None
         for value, (start, end) in zip(energy, pairwise(measured), strict=True)

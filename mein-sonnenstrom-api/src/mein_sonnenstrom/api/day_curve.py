@@ -16,7 +16,16 @@ from mein_sonnenstrom.api.calibration import (
     modules_of,
     weather_location,
 )
-from mein_sonnenstrom.api.consumers import consumer_energy, consumers_of
+from mein_sonnenstrom.api.consumer_sources import (
+    SourcesById,
+    household_mix,
+    sources_of,
+)
+from mein_sonnenstrom.api.consumers import (
+    consumer_energy,
+    consumer_states,
+    consumers_of,
+)
 from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.electricity_prices import (
     base_price_of,
@@ -54,6 +63,8 @@ class Hour(BaseModel):
     battery_discharge_kwh: float | None
     # single consumers by their ID, see consumer_energy()
     consumers_kwh: dict[uuid.UUID, float | None]
+    # and where that came from, as far as known
+    consumers_sources: SourcesById
     # of a kWh from the grid
     energy_price_ct: float | None
     # for a kWh fed in
@@ -109,26 +120,25 @@ def days_with_readings(session: Session, system_id: uuid.UUID) -> list[date]:
     ]
 
 
-def metered_energy(
+def meter_states(
     session: Session,
     system_id: uuid.UUID,
     meter: Meter,
-    bounds: list[datetime],
-    max_gap: timedelta = MAX_GAP,
-) -> list[float | None]:
-    """Between each two of the bounds; None where readings are missing."""
+    start: datetime,
+    end: datetime,
+) -> list[tuple[datetime, float]]:
+    """The readings in this time and the nearest ones around it."""
     columns = select(MeterReading.read_at, MeterReading.energy_kwh).where(
         MeterReading.pv_system_id == system_id,
         MeterReading.meter == meter,
     )
     at = MeterReading.read_at
     queries = (
-        columns.where(at < bounds[0]).order_by(at.desc()).limit(1),
-        columns.where(at.between(bounds[0], bounds[-1])),
-        columns.where(at > bounds[-1]).order_by(at).limit(1),
+        columns.where(at < start).order_by(at.desc()).limit(1),
+        columns.where(at.between(start, end)),
+        columns.where(at > end).order_by(at).limit(1),
     )
-    states = sorted(tuple(row) for q in queries for row in session.execute(q))
-    return energy_between(states, bounds, max_gap)
+    return sorted(tuple(row) for q in queries for row in session.execute(q))
 
 
 def battery_since(session: Session, system_id: uuid.UUID) -> datetime | None:
@@ -197,21 +207,25 @@ def read_day_curve(
         day = min(days, key=lambda found: abs(found - wanted))
     at = days.index(day)
     bounds = hour_bounds(midnight(day), midnight(day + timedelta(days=1)))
-    metered, feed_in, grid_import, charge, discharge = (
-        metered_energy(session, system_id, meter, bounds)
-        for meter in (
-            Meter.PRODUCTION,
-            Meter.FEED_IN,
-            Meter.GRID_IMPORT,
-            Meter.BATTERY_CHARGE,
-            Meter.BATTERY_DISCHARGE,
+    metered = {
+        meter: energy_between(
+            meter_states(session, system_id, meter, bounds[0], bounds[-1]),
+            bounds,
+            MAX_GAP,
         )
-    )
+        for meter in Meter
+    }
     consumers = consumers_of(session, system_id)
-    used = [consumer_energy(session, c.id, bounds) for c in consumers]
+    used = {
+        c.id: consumer_energy(
+            consumer_states(session, c.id, bounds[0], bounds[-1]), bounds
+        )
+        for c in consumers
+    }
     price = price_on(prices_of(session, system_id), day)
     tariff = price_on(tariffs_of(session, system_id), day)
     since = battery_since(session, system_id)
+    mix = household_mix(metered.__getitem__, bounds, since)
     computed = computed_energy(session, system, Source.SATELLITE, bounds)
     forecast = computed_energy(session, system, Source.DAY_AHEAD, bounds)
     return DayCurve(
@@ -232,8 +246,11 @@ def read_day_curve(
                 battery_charge_kwh=charged,
                 battery_discharge_kwh=discharged,
                 consumers_kwh={
-                    consumer.id: energy[i]
-                    for consumer, energy in zip(consumers, used, strict=True)
+                    consumer: energy[i] for consumer, energy in used.items()
+                },
+                consumers_sources={
+                    consumer: sources_of([energy[i]], [mix[i]])
+                    for consumer, energy in used.items()
                 },
                 energy_price_ct=price.energy_price_ct if price else None,
                 feed_in_tariff_ct=tariff.energy_price_ct if tariff else None,
@@ -244,11 +261,11 @@ def read_day_curve(
             for i, start, m, fed, taken, charged, discharged, c, f in zip(
                 range(len(bounds) - 1),
                 bounds,
-                metered,
-                feed_in,
-                grid_import,
-                charge,
-                discharge,
+                metered[Meter.PRODUCTION],
+                metered[Meter.FEED_IN],
+                metered[Meter.GRID_IMPORT],
+                metered[Meter.BATTERY_CHARGE],
+                metered[Meter.BATTERY_DISCHARGE],
                 computed,
                 forecast,
                 strict=False,

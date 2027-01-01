@@ -12,13 +12,23 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from mein_sonnenstrom.api.auth import CurrentUser
-from mein_sonnenstrom.api.consumers import consumer_energy, consumers_of
+from mein_sonnenstrom.api.consumer_sources import (
+    Sources,
+    SourcesById,
+    household_mix,
+    sources_of,
+)
+from mein_sonnenstrom.api.consumers import (
+    consumer_energy,
+    consumer_states,
+    consumers_of,
+)
 from mein_sonnenstrom.api.day_curve import (
     ConsumerName,
     battery_since,
     computed_energy,
     days_with_readings,
-    metered_energy,
+    meter_states,
 )
 from mein_sonnenstrom.api.db import DbSession
 from mein_sonnenstrom.api.electricity_prices import (
@@ -26,7 +36,7 @@ from mein_sonnenstrom.api.electricity_prices import (
     price_on,
     prices_of,
 )
-from mein_sonnenstrom.api.energy import hour_bounds, midnight
+from mein_sonnenstrom.api.energy import energy_between, hour_bounds, midnight
 from mein_sonnenstrom.api.feed_in_tariffs import tariffs_of
 from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
 from mein_sonnenstrom.api.open_meteo import Source
@@ -48,6 +58,8 @@ class Day(BaseModel):
     battery_discharge_kwh: float | None
     # single consumers by their ID, see consumer_energy()
     consumers_kwh: dict[uuid.UUID, float | None]
+    # and where that came from, as far as known: the sum of its hours
+    consumers_sources: SourcesById
     # of a kWh from the grid
     energy_price_ct: float | None
     # for a kWh fed in
@@ -138,10 +150,13 @@ def read_days(
             )
         return values
 
+    states = {
+        meter: meter_states(session, system_id, meter, bounds[0], bounds[-1])
+        for meter in Meter
+    }
+
     def metered(meter: Meter) -> list[float | None]:
-        values = per_day(
-            lambda b: metered_energy(session, system_id, meter, b, MAX_GAP)
-        )
+        values = per_day(lambda b: energy_between(states[meter], b, MAX_GAP))
         if meter in (Meter.BATTERY_CHARGE, Meter.BATTERY_DISCHARGE):
             # nothing went through it before there was one
             return [
@@ -150,13 +165,41 @@ def read_days(
             ]
         return values
 
-    def used(consumer_id: uuid.UUID) -> list[float | None]:
-        return per_day(
-            lambda b: consumer_energy(session, consumer_id, b, MAX_GAP)
-        )
-
     consumers = consumers_of(session, system_id)
+    readings_of = {
+        c.id: consumer_states(session, c.id, bounds[0], bounds[-1])
+        for c in consumers
+    }
+
+    def used(consumer_id: uuid.UUID) -> list[float | None]:
+        readings = readings_of[consumer_id]
+        return per_day(lambda b: consumer_energy(readings, b, MAX_GAP))
+
     energy_of = {c.id: used(c.id) for c in consumers}
+
+    hours = hour_bounds(bounds[0], bounds[-1])
+    index = {hour: i for i, hour in enumerate(hours)}
+    # the hours of each day, up to the one it counts until
+    parts = [
+        slice(index[start], index[end])
+        for start, end in zip(bounds, ends, strict=False)
+    ]
+
+    def sources() -> dict[uuid.UUID, list[Sources | None]]:
+        if not any(readings_of.values()):
+            return {c.id: [None] * count for c in consumers}
+        mix = household_mix(
+            lambda meter: energy_between(states[meter], hours), hours, since
+        )
+        found = {}
+        for consumer_id, readings in readings_of.items():
+            energy = consumer_energy(readings, hours)
+            found[consumer_id] = [
+                sources_of(energy[part], mix[part]) for part in parts
+            ]
+        return found
+
+    sources_by_id = sources()
 
     all_prices = prices_of(session, system_id)
     valid = [price_on(all_prices, day) for day in days]
@@ -170,15 +213,9 @@ def read_days(
     tariffs = [tariff.energy_price_ct if tariff else None for tariff in paid]
     own_use_tariffs = [t.own_use_price_ct if t else None for t in paid]
 
-    hours = hour_bounds(bounds[0], bounds[-1])
-    index = {hour: i for i, hour in enumerate(hours)}
-
     def computed(source: Source) -> list[float | None]:
         values = computed_energy(session, system, source, hours)
-        return [
-            _sum(values[index[start] : index[end]])
-            for start, end in zip(bounds, ends, strict=False)
-        ]
+        return [_sum(values[part]) for part in parts]
 
     columns = zip(
         range(count),
@@ -207,6 +244,10 @@ def read_days(
                 consumers_kwh={
                     consumer: energy[i]
                     for consumer, energy in energy_of.items()
+                },
+                consumers_sources={
+                    consumer: per_day[i]
+                    for consumer, per_day in sources_by_id.items()
                 },
                 energy_price_ct=prices[i],
                 feed_in_tariff_ct=tariffs[i],
