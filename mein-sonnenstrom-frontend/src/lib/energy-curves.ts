@@ -229,7 +229,7 @@ export function scale(up: number, down: number) {
 // produced. More than this is a wrong reading.
 const TOLERANCE_KWH = 0.5;
 
-type Curve = Pick<DayCurve, "hours" | "has_battery" | "consumers">;
+export type Curve = Pick<DayCurve, "hours" | "has_battery" | "consumers">;
 type Hour = DayCurve["hours"][number];
 
 // What the PV system gave to the house and the grid: with a battery not all
@@ -417,6 +417,58 @@ function ownUsePayment(hours: Hour[]) {
     paid += (Math.max(0, sum) * (tariff ?? 0)) / 100;
   }
   return { energy, paid };
+}
+
+// Where the energy of a consumer came from and what its part from the grid
+// cost, in the hours or days with readings of all meters.
+export type ConsumerShare = {
+  id: string;
+  name: string;
+  used: number;
+  // parts of 1, of the energy whose source is known
+  roof: number;
+  battery: number;
+  grid: number;
+  // in euros, without the base price; null without any price
+  cost: number | null;
+  // some of its energy has no known source or no price
+  isPartial: boolean;
+};
+
+// as the readings are rounded
+const ROUNDING = 0.01;
+
+export function consumerShares(curve: Curve): ConsumerShare[] {
+  const rows = consumptionRows(curve);
+  const hours = curve.hours.filter((_, i) => rows[i].values.own !== null);
+  return curve.consumers.flatMap(({ id, name }) => {
+    let [used, roof, battery, grid, cost, priced] = [0, 0, 0, 0, 0, 0];
+    for (const hour of hours) {
+      used += hour.consumers_kwh[id] ?? 0;
+      const sources = hour.consumers_sources[id];
+      if (!sources) continue;
+      roof += sources.roof_kwh;
+      battery += sources.battery_kwh;
+      grid += sources.grid_kwh;
+      if (hour.energy_price_ct === null) continue;
+      priced += sources.roof_kwh + sources.battery_kwh + sources.grid_kwh;
+      cost += (sources.grid_kwh * hour.energy_price_ct) / 100;
+    }
+    const known = roof + battery + grid;
+    if (known <= 0) return [];
+    return {
+      id,
+      name,
+      used,
+      roof: roof / known,
+      battery: battery / known,
+      grid: grid / known,
+      cost: priced > 0 ? cost : null,
+      isPartial:
+        known < used * (1 - ROUNDING) - ROUNDING ||
+        (priced > 0 && priced < known * (1 - ROUNDING)),
+    };
+  });
 }
 
 // In euros; null without a price or tariff.
