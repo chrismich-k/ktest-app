@@ -319,10 +319,8 @@ export function useDayCurve({ id, location }: PvSystem, day?: string) {
   });
 }
 
-// the same per day of a month
-export type MonthCurve = {
-  month: string; // yyyy-mm
-  months: string[]; // all with data
+// the same per day of a month or a year
+export type Days = {
   has_battery: boolean;
   consumers: DayCurve["consumers"];
   until: string | null; // the newest day counts until then, if not complete
@@ -330,6 +328,17 @@ export type MonthCurve = {
     DayCurve["hours"][number],
     "start"
   >)[];
+};
+
+export type MonthCurve = Days & {
+  month: string; // yyyy-mm
+  months: string[]; // all with data
+};
+
+export type YearCurve = Days & {
+  year: number;
+  years: number[]; // all with data
+  months: string[]; // yyyy-mm, those of this year with data
 };
 
 // without a month the newest one
@@ -347,6 +356,26 @@ export function useMonthCurve({ id, location }: PvSystem, month?: string) {
     queryFn: () =>
       request<MonthCurve | null>(
         `${pvSystems}/${id}/month-curve${month ? `?month=${month}` : ""}`,
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
+// without a year the newest one
+export function useYearCurve({ id, location }: PvSystem, year?: number) {
+  return useQuery({
+    // as that of the months
+    queryKey: [
+      "day-curve",
+      id,
+      "year",
+      year,
+      location?.latitude,
+      location?.longitude,
+    ],
+    queryFn: () =>
+      request<YearCurve | null>(
+        `${pvSystems}/${id}/year-curve${year ? `?year=${year}` : ""}`,
       ),
     placeholderData: keepPreviousData,
   });

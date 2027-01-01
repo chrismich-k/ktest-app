@@ -24,6 +24,7 @@ from mein_sonnenstrom.api import (
     meter_readings,
     month_curve,
     pv_systems,
+    year_curve,
 )
 from mein_sonnenstrom.api.auth import CurrentUser, User
 from mein_sonnenstrom.api.csrf import require_own_origin
@@ -61,6 +62,7 @@ me.include_router(forecast.router)
 me.include_router(comparison.router)
 me.include_router(day_curve.router)
 me.include_router(month_curve.router)
+me.include_router(year_curve.router)
 me.include_router(mastr_units.router)
 me.include_router(export.router)
 api.include_router(locations.router)

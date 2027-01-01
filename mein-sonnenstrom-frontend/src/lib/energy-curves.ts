@@ -1,4 +1,4 @@
-import type { DayCurve, MonthCurve } from "@/lib/api";
+import type { DayCurve, Days } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { toLocalTime } from "@/lib/meter-readings";
 
@@ -11,8 +11,13 @@ export type Series = {
   color?: string;
 };
 
-// An hour or a day; null where data is missing.
-export type Row = { start: string; values: Record<string, number | null> };
+// An hour, a day or a month; null where data is missing.
+export type Row = {
+  start: string;
+  values: Record<string, number | null>;
+  // how many days of a month the values are for, if not all of them
+  days?: number;
+};
 
 // How a chart and its table name the rows.
 export type Labels = {
@@ -187,13 +192,25 @@ export const DAYS: Labels = {
   tick: ({ start }) => `${Number(start.slice(8))}`,
 };
 
+const daysText = (days: number) => (days === 1 ? "1 Tag" : `${days} Tage`);
+
+export const MONTHS: Labels = {
+  column: "Monat",
+  name: ({ start, days }) =>
+    `${monthName(start)}${days === undefined ? "" : ` (${daysText(days)})`}`,
+  cell: ({ start, days }) =>
+    `${dateText(`${start}-01`, { month: "long" })}${days === undefined ? "" : ` (${daysText(days)})`}`,
+  tick: ({ start }) =>
+    dateText(`${start}-01`, { month: "short" }).slice(0, 3),
+};
+
 // Grid lines at round values, about four, for bars up to `up` above and
 // `down` below zero.
 export function scale(up: number, down: number) {
   const step =
-    [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100].find(
+    [0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].find(
       (s) => (up + down) / s <= 4,
-    ) ?? 200;
+    ) ?? 2000;
   const steps = (max: number) => Math.ceil(max / step - 1e-9);
   const above = Math.max(1, steps(up));
   const below = steps(down);
@@ -331,12 +348,12 @@ export function consumptionTotals(curve: Curve) {
   };
 }
 
-// The days of a month in the form of a day's hours.
-export const monthAsCurve = ({
+// The days of a month or a year in the form of a day's hours.
+export const daysAsCurve = ({
   days,
   has_battery,
   consumers,
-}: MonthCurve): Curve => ({
+}: Days): Curve => ({
   has_battery,
   consumers,
   hours: days.map(({ day, ...values }) => ({ start: day, ...values })),
@@ -344,8 +361,8 @@ export const monthAsCurve = ({
 
 // Sums of the days with readings of all meters, and how many these are; null
 // without such a day.
-export function monthTotals(month: MonthCurve) {
-  const curve = monthAsCurve(month);
+export function daysTotals(period: Days) {
+  const curve = daysAsCurve(period);
   const complete = consumptionRows(curve).map(({ values }) => values.own !== null);
   const totals = consumptionTotals({
     ...curve,
@@ -429,8 +446,8 @@ export function dayMoney(curve: DayCurve): Money {
 
 // Of the days with readings of all meters, and how many of these have no
 // price or tariff and are left out.
-export function monthMoney(month: MonthCurve) {
-  const curve = monthAsCurve(month);
+export function daysMoney(period: Days) {
+  const curve = daysAsCurve(period);
   const rows = consumptionRows(curve);
   const isComplete = rows.map(({ values }) => values.own !== null);
   const count = isComplete.filter(Boolean).length;
@@ -440,7 +457,7 @@ export function monthMoney(month: MonthCurve) {
   const paid = curve.hours.filter(
     (day, i) => isComplete[i] && day.feed_in_tariff_ct !== null,
   );
-  const basePrice = month.days.reduce(
+  const basePrice = period.days.reduce(
     (sum, day, i) => sum + (isComplete[i] ? (day.base_price_eur ?? 0) : 0),
     0,
   );
@@ -456,7 +473,7 @@ export function monthMoney(month: MonthCurve) {
 
 // Sums of the produced energy. Computed ones only if they cover the metered
 // days: sums of different days would look like a deviation.
-export function productionTotals({ days }: MonthCurve) {
+export function productionTotals({ days }: Days) {
   const metered = days.filter((day) => day.metered_kwh !== null);
   const sum = (key: "metered_kwh" | "computed_kwh" | "forecast_kwh") =>
     metered.length === 0 || metered.some((day) => day[key] === null)
@@ -468,3 +485,47 @@ export function productionTotals({ days }: MonthCurve) {
     forecast_kwh: sum("forecast_kwh"),
   };
 }
+
+export const productionRows = ({ days }: Days): Row[] =>
+  days.map((day) => ({
+    start: day.day,
+    values: Object.fromEntries(PRODUCTION.map(({ key }) => [key, day[key]])),
+  }));
+
+// The twelve months of a year, each with its days.
+function monthsOf(year: Days) {
+  const starts = [...new Set(year.days.map(({ day }) => day.slice(0, 7)))];
+  return starts.map((start) => ({
+    start,
+    month: {
+      ...year,
+      days: year.days.filter(({ day }) => day.startsWith(start)),
+    },
+  }));
+}
+
+// `days` of a row, only if some are missing and some are there
+const partly = (count: number, { days }: Days) =>
+  count > 0 && count < days.length ? count : undefined;
+
+// The sums that the month itself shows, for each month of a year.
+export const yearProductionRows = (year: Days): Row[] =>
+  monthsOf(year).map(({ start, month }) => ({
+    start,
+    values: productionTotals(month),
+    days: partly(
+      month.days.filter((day) => day.metered_kwh !== null).length,
+      month,
+    ),
+  }));
+
+export const yearConsumptionRows = (year: Days): Row[] =>
+  monthsOf(year).map(({ start, month }) => {
+    const totals = daysTotals(month);
+    return {
+      start,
+      // without a day with all readings the values of each day are null
+      values: totals?.values ?? consumptionRows(daysAsCurve(month))[0].values,
+      days: partly(totals?.days ?? 0, month),
+    };
+  });

@@ -3,8 +3,9 @@ import { Button } from "@/components/ui/button";
 import type { PvSystem } from "@/lib/api";
 
 export type View = "production" | "consumption";
+export type Period = "day" | "month" | "year";
 
-// what the curves of a day and of a month have in common
+// what the curves of a day, a month and a year have in common
 export type CurveProps = {
   system: PvSystem;
   view: View;
@@ -56,8 +57,9 @@ export function CurveSection({
 }: Omit<CurveProps, "system"> & {
   title: string;
   navigation: ReactNode;
-  period: "day" | "month";
-  onPeriod: () => void;
+  period: Period;
+  // only for another one than the shown
+  onPeriod: (period: Period) => void;
   hasConsumption: boolean;
   children: ReactNode;
 }) {
@@ -69,7 +71,7 @@ export function CurveSection({
       </div>
       <div className="flex flex-wrap justify-between gap-1">
         <Choice
-          options={{ day: "Tag", month: "Monat" }}
+          options={{ day: "Tag", month: "Monat", year: "Jahr" }}
           value={period}
           onValue={onPeriod}
         />
