@@ -191,13 +191,15 @@ export function DayCurveView({
   system,
   day,
   onDay,
-  onPeriod,
+  onMonth,
+  onYear,
   ...shown
 }: CurveProps & {
   day?: string;
   onDay: (day?: string) => void;
-  // to the month of the day
-  onPeriod: (month: string) => void;
+  // to those of the day
+  onMonth: (month: string) => void;
+  onYear: (year: number) => void;
 }) {
   const { data: curve, isPlaceholderData } = useDayCurve(system, day);
   if (!curve) return null;
@@ -209,7 +211,11 @@ export function DayCurveView({
       {...shown}
       title="Tagesverlauf"
       period="day"
-      onPeriod={() => onPeriod(curve.day.slice(0, 7))}
+      onPeriod={(period) =>
+        period === "year"
+          ? onYear(Number(curve.day.slice(0, 4)))
+          : onMonth(curve.day.slice(0, 7))
+      }
       // only for those who have the other meters, too
       hasConsumption={consumptionRows(curve).some(
         ({ values }) => values.own !== null,

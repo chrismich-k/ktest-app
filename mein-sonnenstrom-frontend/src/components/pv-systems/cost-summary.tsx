@@ -67,7 +67,7 @@ export function CostSummary({
   );
 }
 
-// Days of a month the amounts do not cover, if there are any.
+// Days of a month or year the amounts do not cover, if there are any.
 export function MissingPrices({
   days,
   what,

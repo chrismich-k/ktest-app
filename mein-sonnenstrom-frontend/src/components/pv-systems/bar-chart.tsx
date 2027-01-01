@@ -58,7 +58,7 @@ function Stack({
   );
 }
 
-// Bars for each row, an hour or a day: those of `up` side by side, or stacked
+// Bars for each row, an hour, a day or a month: those of `up` side by side, or stacked
 // with the first one at the bottom; those of `down` hang below zero, always
 // stacked, the first one at the top. `beside` is a second stack to the right,
 // another way to split the first one. `listed` and `beside` are what the tooltip shows. With

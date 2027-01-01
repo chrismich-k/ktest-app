@@ -28,7 +28,7 @@ from mein_sonnenstrom.api.electricity_prices import (
 )
 from mein_sonnenstrom.api.energy import hour_bounds, midnight
 from mein_sonnenstrom.api.feed_in_tariffs import tariffs_of
-from mein_sonnenstrom.api.models import Meter, MeterReading
+from mein_sonnenstrom.api.models import Meter, MeterReading, PvSystem
 from mein_sonnenstrom.api.open_meteo import Source
 from mein_sonnenstrom.api.pv_systems import get_system
 
@@ -61,19 +61,24 @@ class Day(BaseModel):
     forecast_kwh: float | None
 
 
-class MonthCurve(BaseModel):
+class Days(BaseModel):
+    """What the curves of a month and of a year have in common."""
+
+    has_battery: bool
+    # all of the PV system, the oldest first, so that the order stays
+    consumers: list[ConsumerName]
+    # the newest day with readings counts until then, if it is one of these
+    # and not complete
+    until: datetime | None
+    # all days of the month or year
+    days: list[Day]
+
+
+class MonthCurve(Days):
     # yyyy-mm
     month: str
     # all with a day with many readings, in the order of time
     months: list[str]
-    has_battery: bool
-    # all of the PV system, the oldest first, so that the order stays
-    consumers: list[ConsumerName]
-    # the newest day with readings counts until then, if it is in this month
-    # and not complete
-    until: datetime | None
-    # all days of the month
-    days: list[Day]
 
 
 def _newest_common_hour(
@@ -100,34 +105,20 @@ def _sum(values: list[float | None]) -> float | None:
     return round(sum(known), 3)
 
 
-@router.get("")
-def read_month_curve(
-    system_id: uuid.UUID,
-    user: CurrentUser,
-    session: DbSession,
-    month: Annotated[
-        str | None, Query(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")
-    ] = None,
-) -> MonthCurve | None:
-    """Without `month`, or if it has no day with many readings, the newest
-    one that has; None if there is none."""
-    system = get_system(session, user, system_id)
-    found = days_with_readings(session, system_id)
-    if not found:
-        return None
-    months = sorted({f"{day:%Y-%m}" for day in found})
-    if month not in months:
-        month = months[-1]
-    first = date.fromisoformat(f"{month}-01")
-    # the 32nd day is always in the next month
-    count = ((first + timedelta(days=31)).replace(day=1) - first).days
+def read_days(
+    session: Session, system: PvSystem, first: date, end: date, newest: date
+) -> Days:
+    """All days from `first` to the one before `end`; `newest` is the newest
+    one with many readings."""
+    system_id = system.id
+    count = (end - first).days
     days = [first + timedelta(days=i) for i in range(count)]
     bounds = [midnight(first + timedelta(days=i)) for i in range(count + 1)]
 
     ends = bounds[1:]
     until = None
-    if found[-1] in days:
-        i = days.index(found[-1])
+    if first <= newest < end:
+        i = days.index(newest)
         ends[i] = _newest_common_hour(
             session, system_id, bounds[i], bounds[i + 1]
         )
@@ -180,11 +171,12 @@ def read_month_curve(
     own_use_tariffs = [t.own_use_price_ct if t else None for t in paid]
 
     hours = hour_bounds(bounds[0], bounds[-1])
+    index = {hour: i for i, hour in enumerate(hours)}
 
     def computed(source: Source) -> list[float | None]:
         values = computed_energy(session, system, source, hours)
         return [
-            _sum(values[hours.index(start) : hours.index(end)])
+            _sum(values[index[start] : index[end]])
             for start, end in zip(bounds, ends, strict=False)
         ]
 
@@ -200,9 +192,7 @@ def read_month_curve(
         computed(Source.DAY_AHEAD),
         strict=True,
     )
-    return MonthCurve(
-        month=month,
-        months=months,
+    return Days(
         has_battery=since is not None and since < bounds[-1],
         consumers=[ConsumerName(id=c.id, name=c.name) for c in consumers],
         until=until,
@@ -228,3 +218,28 @@ def read_month_curve(
             for i, day, made, fed, taken, charged, out, c, f in columns
         ],
     )
+
+
+@router.get("")
+def read_month_curve(
+    system_id: uuid.UUID,
+    user: CurrentUser,
+    session: DbSession,
+    month: Annotated[
+        str | None, Query(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")
+    ] = None,
+) -> MonthCurve | None:
+    """Without `month`, or if it has no day with many readings, the newest
+    one that has; None if there is none."""
+    system = get_system(session, user, system_id)
+    found = days_with_readings(session, system_id)
+    if not found:
+        return None
+    months = sorted({f"{day:%Y-%m}" for day in found})
+    if month not in months:
+        month = months[-1]
+    first = date.fromisoformat(f"{month}-01")
+    # the 32nd day is always in the next month
+    end = (first + timedelta(days=31)).replace(day=1)
+    days = read_days(session, system, first, end, found[-1])
+    return MonthCurve(month=month, months=months, **dict(days))

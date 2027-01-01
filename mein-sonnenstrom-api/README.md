@@ -234,6 +234,8 @@ Without oauth2-proxy, call `/api/me` with a token from the realm in the
 - `GET /api/me/pv-systems/{id}/month-curve?month=2026-12`: the same per day
   of a month, and all months with such days; the newest day may count until
   the last full hour only that all its meters have (`until`)
+- `GET /api/me/pv-systems/{id}/year-curve?year=2026`: the same for all days of
+  a year, which the page sums up per month
 - `GET|POST /api/me/pv-systems/{id}/device-keys`,
   `DELETE /api/me/pv-systems/{id}/device-keys/{key_id}`: names of the keys
   and when they were created and last used; only `POST` answers with the key
